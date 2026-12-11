@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>IMJ Caisse</title>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<link rel="manifest" href="manifest-caisse.json">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { overscroll-behavior-y: contain; }
+  body { font-family: -apple-system, Segoe UI, Roboto, sans-serif; background: #F6F9FB; color: #212529; }
+  .cache { display: none !important; }
+  header { background: #002A7D; color: white; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; }
+  header h1 { font-size: 20px; font-weight: 600; }
+  header .version { font-size: 11px; opacity: 0.7; }
+  main { padding: 16px; max-width: 1100px; margin: 0 auto; }
+  .colonnes { display: grid; grid-template-columns: 1fr; gap: 14px; }
+  @media (min-width: 820px) { .colonnes { grid-template-columns: 380px 1fr; align-items: start; } }
+  .carte { background: white; border-radius: 12px; border: 1px solid #E4E9F0; padding: 18px; margin-bottom: 14px; }
+  .carte h2 { font-size: 18px; margin-bottom: 10px; color: #0548B3; }
+  .carte p { font-size: 15px; line-height: 1.45; }
+  input, textarea { width: 100%; padding: 14px 12px; border: 1px solid #C9D2DE; border-radius: 8px; font-size: 20px; background: #F2F2F1; margin-top: 10px; font-family: inherit; }
+  textarea { font-size: 16px; resize: vertical; }
+  button { width: 100%; padding: 16px; background: #005FDE; color: white; border: none; border-radius: 8px; font-size: 18px; font-weight: 600; margin-top: 14px; cursor: pointer; }
+  button:disabled { background: #9B9CA1; cursor: default; }
+  button.secondaire { background: transparent; color: #5C6370; border: 1px solid #9B9CA1; }
+  .erreur { color: #DC2945; font-size: 15px; margin-top: 10px; font-weight: 600; }
+  .bandeau { padding: 10px 14px; font-size: 14px; border-bottom: 1px solid transparent; }
+  .bandeau.jaune { background: #FFF3CD; border-color: #FFC107; color: #664D03; }
+  .bandeau.rouge { background: #F8D7DA; border-color: #DC2945; color: #842029; font-weight: 600; }
+  .bandeau.vert { background: #E3F4E6; border-color: #9BD3A5; color: #0D581A; }
+  .bouton-agent {
+    display: flex; justify-content: space-between; align-items: center; text-align: left;
+    background: white; color: #212529; border: 2px solid #005FDE; padding: 16px; margin-top: 10px; font-size: 18px;
+  }
+  .bouton-agent.choisi { background: #E8F0FE; }
+  .bouton-agent .code { display: block; font-size: 12px; font-weight: 500; color: #5C6370; margin-top: 2px; }
+  .bouton-agent .du { font-size: 18px; font-weight: 700; color: #002A7D; white-space: nowrap; margin-left: 10px; text-align: right; }
+  .bouton-agent .du small { display: block; font-size: 12px; font-weight: 500; color: #8A6D00; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; margin-top: 8px; }
+  td { padding: 8px 4px; border-bottom: 1px solid #E4E9F0; vertical-align: top; }
+  td.montant { text-align: right; white-space: nowrap; font-weight: 600; }
+  tr.paye td { color: #0D581A; }
+  tr.reste td { color: #842029; }
+  .total { font-size: 17px; font-weight: 700; margin-top: 10px; }
+  .gros { font-size: 28px; font-weight: 700; color: #002A7D; }
+  .petit { font-size: 13px; color: #5C6370; line-height: 1.4; margin-top: 6px; }
+  .etat-envoye { color: #8A6D00; font-weight: 600; }
+  .etat-importe { color: #0D581A; font-weight: 600; }
+  .etat-erreur { color: #DC2945; font-weight: 700; }
+  #pied { font-size: 12px; color: #5C6370; text-align: center; margin: 6px 0 24px; line-height: 1.5; }
+  #confirmation { text-align: center; padding: 30px 18px; }
+  #confirmation .coche { font-size: 70px; color: #0D581A; line-height: 1; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>IMJ — Caisse</h1>
+  <span class="version" id="version"></span>
+</header>
+
+<div id="bandeau-reglage" class="bandeau rouge cache"></div>
+<div id="bandeau-liste" class="bandeau jaune cache"></div>
+<div id="bandeau-reseau" class="bandeau cache"></div>
+
+<main>
+  <!-- 1. Reglage de la tablette : une seule fois, par la directrice -->
+  <section id="ecran-reglage" class="cache">
+    <div class="carte">
+      <h2>Régler cette tablette</h2>
+      <p>Cette tablette est celle de la caissière. La directrice tape ici, une seule fois, le mot de passe de la tablette de la caisse (celui qu'elle a choisi dans IMJ Core, page « Présence des agents »).</p>
+      <input type="password" id="reglage-mdp" placeholder="Mot de passe de la tablette" autocomplete="new-password">
+      <button onclick="reglerTablette()">Régler cette tablette</button>
+      <div class="erreur" id="reglage-message"></div>
+    </div>
+  </section>
+
+  <!-- 2. La remise de collecte -->
+  <section id="ecran-remise" class="cache">
+    <div class="colonnes">
+      <div>
+        <div class="carte">
+          <h2>Remise de la collecte — qui rapporte l'argent ?</h2>
+          <div id="liste-agents"></div>
+          <div class="petit" id="liste-info"></div>
+        </div>
+        <div class="carte">
+          <h2>Reçu aujourd'hui sur la tablette</h2>
+          <div id="historique-jour"></div>
+        </div>
+      </div>
+      <div id="colonne-detail">
+        <div class="carte cache" id="carte-detail">
+          <h2 id="detail-titre"></h2>
+          <div id="detail-lignes"></div>
+          <div class="total" id="detail-total"></div>
+          <div class="petit" id="detail-deja"></div>
+          <div class="petit" id="detail-alerte" style="color:#842029; font-weight:600;"></div>
+          <label for="remise-montant" class="petit" style="display:block; margin-top:14px;">Argent compté (en francs)</label>
+          <input type="text" id="remise-montant" inputmode="numeric" placeholder="Ex : 24 500" autocomplete="off" oninput="majApercu()">
+          <div id="apercu"></div>
+          <textarea id="remise-remarque" rows="2" placeholder="Remarque (facultatif) : ce que dit l'agent, un billet douteux…"></textarea>
+          <button id="remise-bouton" onclick="demanderConfirmation()">Valider la remise</button>
+          <div class="erreur" id="remise-message"></div>
+          <button class="secondaire" onclick="fermerDetail()">Annuler</button>
+        </div>
+        <div class="carte cache" id="carte-confirmation">
+          <div id="confirmation">
+            <div class="coche">✓</div>
+            <p id="confirmation-texte" style="font-size:18px; margin-top:10px;"></p>
+            <div class="petit" id="confirmation-detail"></div>
+            <button onclick="fermerConfirmation()">OK</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="pied"></div>
+    <button class="secondaire" onclick="changerLeMotDePasse()" style="max-width:320px; margin:0 auto; display:block; font-size:14px; padding:10px;">Régler de nouveau cette tablette</button>
+  </section>
+</main>
+
+<script>
+// IMJ Caisse -- la tablette de la caissiere (premiere etape : la remise de collecte).
+//
+// La caissiere choisit l'agent qui rapporte l'argent, compte, tape la somme. La remise est gardee
+// dans la tablette puis envoyee au serveur, qui note lui-meme l'heure de reception ; l'ordinateur
+// du bureau (IMJ Core) la range comme une remise tapee dans Core (mises des clients d'abord, puis
+// penalites, interets, carnets). La tablette ne decide de rien : elle montre ce que Core a envoye
+// et garde ce que la caissiere a compte. L'argent est deja dans sa main : une remise n'est jamais
+// refusee ici ; si Core ne peut pas la ranger, elle reste "a regarder" dans Core.
+//
+// Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
+// part toute seule au retour de la connexion.
+const VERSION_CAISSE = "2026.12.11-1";
+const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
+const EMAIL_TABLETTE = "caisse@imj-mobile.local";
+const FUSEAU_DU_BUREAU = "Africa/Lome";
+const MONTANT_MAXIMUM = 20000000;
+const LISTE_ANCIENNE_MS = 3 * 60 * 60 * 1000;      // au-dela, Core n'a rien envoye depuis un moment
+const LISTE_TRES_ANCIENNE_MS = 24 * 60 * 60 * 1000;
+const JOURS_GARDES = 40;
+
+// ---- Petite memoire de la tablette ---------------------------------------------
+function lire(cle, defaut) {
+  try {
+    const valeur = localStorage.getItem("imjc_" + cle);
+    return valeur === null ? defaut : JSON.parse(valeur);
+  } catch (erreur) {
+    return defaut;
+  }
+}
+function ecrire(cle, valeur) { localStorage.setItem("imjc_" + cle, JSON.stringify(valeur)); }
+
+let db;
+function ouvrirBase() {
+  return new Promise((resolve, reject) => {
+    const requete = indexedDB.open("imj_caisse", 1);
+    requete.onupgradeneeded = (e) => {
+      const base = e.target.result;
+      if (!base.objectStoreNames.contains("remises")) base.createObjectStore("remises", { keyPath: "id_local" });
+    };
+    requete.onsuccess = (e) => { db = e.target.result; resolve(); };
+    requete.onerror = () => reject(requete.error);
+  });
+}
+function stockerRemise(remise) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("remises", "readwrite");
+    tx.objectStore("remises").put(remise);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+function supprimerRemise(idLocal) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("remises", "readwrite");
+    tx.objectStore("remises").delete(idLocal);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+function listerRemises() {
+  return new Promise((resolve) => {
+    const requete = db.transaction("remises", "readonly").objectStore("remises").getAll();
+    requete.onsuccess = () => resolve(requete.result || []);
+    requete.onerror = () => resolve([]);
+  });
+}
+
+function echapper(valeur) {
+  return String(valeur ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function francs(valeur) {
+  return Math.round(Number(valeur) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " F";
+}
+function genererUUID() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  return "r-" + Date.now().toString(36) + "-" + Array.from(crypto.getRandomValues(new Uint8Array(8))).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+async function fetchAvecDelai(url, options = {}, delaiMs = 20000) {
+  const controleur = new AbortController();
+  const minuteur = setTimeout(() => controleur.abort(), delaiMs);
+  try {
+    return await fetch(url, { ...options, signal: controleur.signal });
+  } finally {
+    clearTimeout(minuteur);
+  }
+}
+
+const FORMAT_HEURE = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU_DU_BUREAU, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const FORMAT_JOUR = new Intl.DateTimeFormat("en-CA", { timeZone: FUSEAU_DU_BUREAU, year: "numeric", month: "2-digit", day: "2-digit" });
+const FORMAT_JOUR_COURT = new Intl.DateTimeFormat("fr-FR", { timeZone: FUSEAU_DU_BUREAU, day: "2-digit", month: "2-digit" });
+function heureLisible(date) { return FORMAT_HEURE.format(date).replace(":", " h "); }
+function jourDuBureau(date) { return FORMAT_JOUR.format(date); }
+
+// ---- Le compte de la tablette ---------------------------------------------------
+let enLigne = navigator.onLine;
+let sessionARefaire = false;
+
+async function reglerTablette() {
+  const champ = document.getElementById("reglage-mdp");
+  const message = document.getElementById("reglage-message");
+  const motDePasse = champ.value;
+  champ.value = "";
+  message.textContent = "";
+  if (!motDePasse) { message.textContent = "Tape le mot de passe de la tablette de la caisse."; return; }
+  try {
+    const reponse = await fetchAvecDelai(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: EMAIL_TABLETTE, password: motDePasse }),
+    }, 15000);
+    if (!reponse.ok) {
+      message.textContent = "Mot de passe incorrect (ou la tablette de la caisse n'est pas encore créée dans IMJ Core).";
+      return;
+    }
+    const donnees = await reponse.json();
+    ecrire("session", { access_token: donnees.access_token, refresh_token: donnees.refresh_token, expires_at: Date.now() + donnees.expires_in * 1000 });
+    sessionARefaire = false;
+    enLigne = true;
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    afficherEcran("remise");
+    synchroniser();
+  } catch (erreur) {
+    message.textContent = "Pas de connexion Internet. Elle est nécessaire pour régler la tablette la première fois.";
+  }
+}
+
+function changerLeMotDePasse() {
+  if (!confirm("Régler de nouveau la tablette ? Les remises qui n'ont pas encore été envoyées restent gardées.")) return;
+  localStorage.removeItem("imjc_session");
+  afficherEcran("reglage");
+}
+
+async function renouvelerSession() {
+  const session = lire("session", null);
+  if (!session) return false;
+  try {
+    const reponse = await fetchAvecDelai(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+      method: "POST",
+      headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: session.refresh_token }),
+    }, 8000);
+    enLigne = true;
+    if (reponse.ok) {
+      const donnees = await reponse.json();
+      ecrire("session", { access_token: donnees.access_token, refresh_token: donnees.refresh_token, expires_at: Date.now() + donnees.expires_in * 1000 });
+      sessionARefaire = false;
+      return true;
+    }
+    // Le serveur ne reconnait plus cette tablette : la directrice doit retaper son mot de passe.
+    if ([400, 401, 403].includes(reponse.status)) sessionARefaire = true;
+    return false;
+  } catch (erreur) {
+    enLigne = false;
+    return false;
+  }
+}
+
+function enTetes() {
+  const session = lire("session", null);
+  return { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${session ? session.access_token : SUPABASE_ANON_KEY}`, "Content-Type": "application/json" };
+}
+
+async function sessionValide() {
+  const session = lire("session", null);
+  if (!session || sessionARefaire) return false;
+  if (Date.now() > session.expires_at - 60000) return await renouvelerSession();
+  return true;
+}
+
+// ---- Ce que chaque agent doit rapporter (envoye par Core) -----------------------
+async function telechargerAgents() {
+  if (!(await sessionValide())) return;
+  try {
+    const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_a_remettre_mobile?select=*&order=nom.asc`, { headers: enTetes() }, 10000);
+    enLigne = true;
+    if (!reponse.ok) return;
+    const agents = await reponse.json();
+    if (Array.isArray(agents)) {
+      ecrire("agents", agents);
+      ecrire("agents_le", Date.now());
+    }
+  } catch (erreur) {
+    enLigne = false;
+  }
+}
+
+// Les remises deja envoyees : leur etat dans Core (en attente, rangee, a regarder).
+async function telechargerEtatsDesRemises() {
+  if (!(await sessionValide())) return;
+  const depuis = new Date(Date.now() - 3 * 86400000).toISOString();
+  try {
+    const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_remises_mobile?select=id_local,code_agent,montant,recu_le,statut_import,date_import,erreur_import&recu_le=gte.${encodeURIComponent(depuis)}&order=recu_le.desc`, { headers: enTetes() }, 10000);
+    enLigne = true;
+    if (!reponse.ok) return;
+    const lignes = await reponse.json();
+    if (Array.isArray(lignes)) ecrire("etats_serveur", lignes);
+  } catch (erreur) {
+    enLigne = false;
+  }
+}
+
+// ---- Ce qu'un agent doit encore, une fois les remises deja faites sur la tablette ----
+// Une remise compte tant que Core ne l'a pas rangee (ou l'a rangee APRES la liste que la
+// tablette a recue : la liste ne la contient pas encore).
+function dejaRecuSurLaTablette(codeAgent, remisesLocales) {
+  const agents = lire("agents", []);
+  const agent = agents.find(a => a.code_agent === codeAgent);
+  const listeLe = agent ? Date.parse(agent.updated_at) : 0;
+  const serveur = lire("etats_serveur", []);
+  const idsServeur = new Set(serveur.map(r => r.id_local));
+  let total = 0;
+  for (const r of serveur) {
+    if (r.code_agent !== codeAgent) continue;
+    const rangeeAvantLaListe = r.statut_import === "importe" && r.date_import && Date.parse(r.date_import) <= listeLe;
+    if (!rangeeAvantLaListe) total += Number(r.montant) || 0;
+  }
+  for (const r of remisesLocales) {
+    if (r.code_agent === codeAgent && !idsServeur.has(r.id_local)) total += Number(r.montant) || 0;
+  }
+  return total;
+}
+
+// Ce que la somme paie, ligne par ligne, dans l'ordre de Core (les lignes arrivent deja rangees).
+function repartir(lignes, montant) {
+  let reste = montant;
+  const resultat = lignes.map(ligne => {
+    const paye = Math.min(reste, ligne.montant);
+    reste -= paye;
+    return { ...ligne, paye };
+  });
+  return { lignes: resultat, manque: resultat.reduce((s, l) => s + (l.montant - l.paye), 0), enPlus: reste };
+}
+
+// ---- L'ecran ------------------------------------------------------------------------
+let agentChoisi = null;
+let remisesLocales = [];
+
+function afficherEcran(nom) {
+  document.getElementById("ecran-reglage").className = nom === "reglage" ? "" : "cache";
+  document.getElementById("ecran-remise").className = nom === "remise" ? "" : "cache";
+  if (nom === "remise") rafraichirTout();
+  afficherEtat();
+}
+
+function lireMontant() {
+  const texte = document.getElementById("remise-montant").value.replace(/[^0-9]/g, "");
+  return texte ? parseInt(texte, 10) : 0;
+}
+
+async function rafraichirTout() {
+  remisesLocales = await listerRemises();
+  afficherListe();
+  afficherHistorique();
+  if (agentChoisi) afficherDetail();
+}
+
+function afficherListe() {
+  const agents = lire("agents", []);
+  let html = "";
+  for (const agent of agents) {
+    const deja = dejaRecuSurLaTablette(agent.code_agent, remisesLocales);
+    const net = Math.max(0, agent.total_attendu - deja);
+    html += `<button class="bouton-agent${agentChoisi === agent.code_agent ? " choisi" : ""}" onclick="choisirAgent(${echapper(JSON.stringify(String(agent.code_agent)))})">
+      <span>${echapper(agent.nom)}<span class="code">${echapper(agent.code_agent)}</span></span>
+      <span class="du">${net ? francs(net) : "rien"}<small>${deja ? "déjà reçu : " + francs(deja) : "à rapporter"}</small></span></button>`;
+  }
+  if (!agents.length) {
+    html = `<p>La liste des agents n'est pas encore arrivée. Sur l'ordinateur du bureau, IMJ Core l'envoie toutes les 15 minutes quand il est allumé et connecté. Touche « Actualiser » plus tard.</p>`;
+  }
+  html += `<button class="secondaire" onclick="actualiser()" style="font-size:15px; padding:10px;">Actualiser</button>`;
+  document.getElementById("liste-agents").innerHTML = html;
+  const le = lire("agents_le", 0);
+  document.getElementById("liste-info").textContent = le ? `Liste reçue à ${heureLisible(new Date(le))} (jour ${FORMAT_JOUR_COURT.format(new Date(le))}).` : "";
+}
+
+function choisirAgent(code) {
+  agentChoisi = code;
+  document.getElementById("remise-montant").value = "";
+  document.getElementById("remise-remarque").value = "";
+  document.getElementById("remise-message").textContent = "";
+  document.getElementById("carte-confirmation").className = "carte cache";
+  afficherListe();
+  afficherDetail();
+  document.getElementById("remise-montant").focus();
+}
+
+function fermerDetail() {
+  agentChoisi = null;
+  document.getElementById("carte-detail").className = "carte cache";
+  afficherListe();
+}
+
+function afficherDetail() {
+  const agent = lire("agents", []).find(a => a.code_agent === agentChoisi);
+  if (!agent) { fermerDetail(); return; }
+  document.getElementById("carte-detail").className = "carte";
+  document.getElementById("detail-titre").textContent = `${agent.nom} (${agent.code_agent})`;
+  const deja = dejaRecuSurLaTablette(agent.code_agent, remisesLocales);
+  document.getElementById("detail-deja").textContent = deja ? `Déjà reçu sur la tablette et pas encore rangé par Core : ${francs(deja)}. Il est compté dans le tableau ci-dessous.` : "";
+  document.getElementById("detail-alerte").textContent = agent.alerte || "";
+  majApercu();
+}
+
+function majApercu() {
+  const agent = lire("agents", []).find(a => a.code_agent === agentChoisi);
+  if (!agent) return;
+  const montant = lireMontant();
+  const champ = document.getElementById("remise-montant");
+  if (champ.value) champ.value = montant ? montant.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ") : "";
+  const deja = dejaRecuSurLaTablette(agent.code_agent, remisesLocales);
+  const lignes = (agent.lignes || []);
+  const attenduTotal = lignes.reduce((s, l) => s + l.montant, 0);
+  const rep = repartir(lignes, montant + deja);
+  let html = "";
+  if (lignes.length) {
+    html = "<table>" + rep.lignes.map(l => {
+      const etat = l.paye === l.montant ? "payé" : (l.paye ? `il reste ${francs(l.montant - l.paye)}` : "PAS PAYÉ");
+      return `<tr class="${l.paye === l.montant ? "paye" : "reste"}"><td>${echapper(l.libelle)}</td><td class="montant">${francs(l.montant)}<div class="petit" style="margin:0;">${montant || deja ? etat : ""}</div></td></tr>`;
+    }).join("") + "</table>";
+  } else {
+    html = `<p class="petit">Core ne montre rien à rapporter pour cet agent.</p>`;
+  }
+  document.getElementById("detail-lignes").innerHTML = html;
+  document.getElementById("detail-total").textContent = `À rapporter : ${francs(attenduTotal)}`;
+  let phrase = "";
+  if (montant) {
+    if (rep.manque) phrase = `<p class="gros" style="color:#842029;">Il manque ${francs(rep.manque)}</p><p class="petit">Ce manque reste à rapporter (ou à noter en dette de manquant dans Core).</p>`;
+    else if (rep.enPlus) phrase = `<p class="gros" style="color:#8A6D00;">${francs(rep.enPlus)} en plus</p><p class="petit">Plus que tout ce qu'il doit : Core le mettra sur la collecte du jour (mise refusée ou pas encore saisie ?).</p>`;
+    else phrase = `<p class="gros" style="color:#0D581A;">Compte juste ✓</p>`;
+  }
+  document.getElementById("apercu").innerHTML = phrase;
+}
+
+function demanderConfirmation() {
+  const message = document.getElementById("remise-message");
+  message.textContent = "";
+  const agent = lire("agents", []).find(a => a.code_agent === agentChoisi);
+  const montant = lireMontant();
+  if (!agent) return;
+  if (!montant) { message.textContent = "Tape l'argent compté (un nombre plus grand que 0)."; return; }
+  if (montant > MONTANT_MAXIMUM) { message.textContent = "Ce montant est trop grand : vérifie les zéros."; return; }
+  const deja = dejaRecuSurLaTablette(agent.code_agent, remisesLocales);
+  const attendu = Math.max(0, agent.total_attendu - deja);
+  let question = `Valider la remise de ${francs(montant)} reçue de ${agent.nom} ?\n\nL'argent entre en caisse. Core range la remise.`;
+  if (attendu && montant > 3 * attendu) question = `ATTENTION : ${francs(montant)} est beaucoup plus que ce que ${agent.nom} doit (${francs(attendu)}).\n\n` + question;
+  if (!attendu && deja === 0 && agent.lignes && agent.lignes.length === 0) question = `Core ne montre rien à rapporter pour ${agent.nom}.\n\n` + question;
+  if (!confirm(question)) return;
+  validerRemise(agent, montant);
+}
+
+let enregistrement = false;
+async function validerRemise(agent, montant) {
+  if (enregistrement) return;
+  enregistrement = true;
+  document.getElementById("remise-bouton").disabled = true;
+  try {
+    const attenduAffiche = Math.max(0, agent.total_attendu - dejaRecuSurLaTablette(agent.code_agent, remisesLocales));
+    const remise = {
+      id_local: genererUUID(),
+      code_agent: agent.code_agent,
+      nom_agent: agent.nom,
+      montant: montant,
+      attendu_affiche: attenduAffiche,
+      remarque: document.getElementById("remise-remarque").value.trim().slice(0, 300) || null,
+      fait_le: new Date().toISOString(),
+      envoye: false,
+    };
+    await stockerRemise(remise);          // gardee dans la tablette AVANT tout envoi
+    remisesLocales = await listerRemises();
+    document.getElementById("carte-detail").className = "carte cache";
+    document.getElementById("carte-confirmation").className = "carte";
+    document.getElementById("confirmation-texte").textContent = `${francs(montant)} reçus de ${agent.nom}.`;
+    document.getElementById("confirmation-detail").textContent = "Enregistré sur la tablette, envoi à Core en cours…";
+    agentChoisi = null;
+    afficherListe();
+    afficherHistorique();
+    await synchroniser();
+    const apres = (await listerRemises()).find(r => r.id_local === remise.id_local);
+    document.getElementById("confirmation-detail").textContent = apres && apres.envoye
+      ? "Envoyé. Core range la remise dès que l'ordinateur du bureau est allumé et connecté."
+      : "Pas d'Internet pour le moment : la remise est gardée ici et partira toute seule.";
+  } finally {
+    enregistrement = false;
+    document.getElementById("remise-bouton").disabled = false;
+  }
+}
+
+function fermerConfirmation() {
+  document.getElementById("carte-confirmation").className = "carte cache";
+}
+
+// ---- L'historique du jour -------------------------------------------------------------
+function etatDeLaRemise(r) {
+  if (r.etat === "importe") return `<span class="etat-importe">rangée par Core</span>`;
+  if (r.etat === "erreur") return `<span class="etat-erreur">A REGARDER dans Core</span>${r.erreur ? `<div class="petit">${echapper(r.erreur)}</div>` : ""}`;
+  if (r.etat === "envoye") return `<span class="etat-envoye">envoyée, Core pas encore passé</span>`;
+  return `<span class="etat-envoye">pas encore envoyée</span>`;
+}
+
+function afficherHistorique() {
+  const aujourdHui = jourDuBureau(new Date());
+  const serveur = lire("etats_serveur", []);
+  const idsServeur = new Set(serveur.map(r => r.id_local));
+  const lignes = [];
+  for (const r of serveur) {
+    lignes.push({ quand: Date.parse(r.recu_le), code_agent: r.code_agent, montant: r.montant, etat: r.statut_import === "importe" ? "importe" : (r.statut_import === "erreur" ? "erreur" : "envoye"), erreur: r.erreur_import });
+  }
+  for (const r of remisesLocales) {
+    if (idsServeur.has(r.id_local)) continue;
+    lignes.push({ quand: Date.parse(r.fait_le), code_agent: r.code_agent, montant: r.montant, etat: r.envoye ? "envoye" : "local" });
+  }
+  const duJour = lignes.filter(l => jourDuBureau(new Date(l.quand)) === aujourdHui).sort((a, b) => b.quand - a.quand);
+  const total = duJour.reduce((s, l) => s + l.montant, 0);
+  let html = "";
+  if (!duJour.length) html = `<p class="petit">Aucune remise reçue aujourd'hui sur cette tablette.</p>`;
+  else {
+    html = "<table>" + duJour.map(l => `<tr><td>${heureLisible(new Date(l.quand))} — ${echapper(l.code_agent)}<div class="petit" style="margin:0;">${etatDeLaRemise(l)}</div></td><td class="montant">${francs(l.montant)}</td></tr>`).join("") + "</table>";
+    html += `<div class="total">Total reçu aujourd'hui : ${francs(total)}</div>`;
+  }
+  document.getElementById("historique-jour").innerHTML = html;
+}
+
+// ---- L'envoi ---------------------------------------------------------------------------
+let synchroEnCours = false;
+async function envoyerLesRemises() {
+  if (!(await sessionValide())) return;
+  for (const remise of await listerRemises()) {
+    if (remise.envoye) continue;
+    try {
+      const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/caisse_remises_mobile`, {
+        method: "POST",
+        headers: { ...enTetes(), Prefer: "return=minimal" },
+        body: JSON.stringify({
+          id_local: remise.id_local, code_agent: remise.code_agent, montant: remise.montant,
+          attendu_affiche: remise.attendu_affiche, remarque: remise.remarque, fait_le: remise.fait_le,
+        }),
+      }, 15000);
+      enLigne = true;
+      if (reponse.ok || reponse.status === 409) {     // 409 : deja arrivee a un essai precedent
+        remise.envoye = true;
+        await stockerRemise(remise);
+      } else if ([401, 403].includes(reponse.status)) {
+        sessionARefaire = true;
+        return;
+      } else {
+        remise.derniere_erreur = `serveur ${reponse.status}`;
+        await stockerRemise(remise);
+      }
+    } catch (erreur) {
+      enLigne = false;
+      return;
+    }
+  }
+}
+
+// Une remise envoyee n'est plus utile ici quand le serveur la connait depuis plusieurs jours.
+async function viderLesVieillesRemises() {
+  const limite = Date.now() - JOURS_GARDES * 86400000;
+  for (const remise of await listerRemises()) {
+    if (remise.envoye && Date.parse(remise.fait_le) < limite) await supprimerRemise(remise.id_local);
+  }
+}
+
+async function synchroniser() {
+  if (synchroEnCours || !db) return;     // pas avant l'ouverture de la memoire de la tablette
+  synchroEnCours = true;
+  try {
+    await envoyerLesRemises();
+    await telechargerAgents();
+    await telechargerEtatsDesRemises();
+    await viderLesVieillesRemises();
+    remisesLocales = await listerRemises();
+  } finally {
+    synchroEnCours = false;
+  }
+  if (lire("session", null) && !document.getElementById("ecran-remise").classList.contains("cache")) {
+    afficherListe();
+    afficherHistorique();
+    if (agentChoisi) afficherDetail();
+  }
+  afficherEtat();
+}
+
+async function actualiser() {
+  document.getElementById("liste-info").textContent = "Actualisation…";
+  await synchroniser();
+}
+
+// ---- Les bandeaux ------------------------------------------------------------------------
+async function afficherEtat() {
+  const bandeauReglage = document.getElementById("bandeau-reglage");
+  if (sessionARefaire && lire("session", null)) {
+    bandeauReglage.textContent = "Le serveur ne reconnaît plus cette tablette. La directrice doit la régler de nouveau (bouton en bas).";
+    bandeauReglage.className = "bandeau rouge";
+  } else {
+    bandeauReglage.className = "bandeau rouge cache";
+  }
+  const bandeauListe = document.getElementById("bandeau-liste");
+  const le = lire("agents_le", 0);
+  const age = Date.now() - le;
+  if (lire("session", null) && le && age > LISTE_ANCIENNE_MS) {
+    bandeauListe.textContent = age > LISTE_TRES_ANCIENNE_MS
+      ? `La liste date de plus d'un jour (${heureLisible(new Date(le))}) : l'ordinateur du bureau n'a rien envoyé. Les sommes affichées peuvent être fausses : compte l'argent, la remise sera rangée par Core quand même.`
+      : `La liste date de ${heureLisible(new Date(le))} : l'ordinateur du bureau n'a rien envoyé depuis un moment. Les sommes affichées peuvent ne pas être à jour.`;
+    bandeauListe.className = "bandeau jaune";
+  } else {
+    bandeauListe.className = "bandeau jaune cache";
+  }
+  const enAttente = (await listerRemises()).filter(r => !r.envoye).length;
+  const bandeauReseau = document.getElementById("bandeau-reseau");
+  if (enAttente) {
+    bandeauReseau.textContent = `${enAttente} remise(s) gardée(s) sur la tablette, pas encore envoyée(s) : elles partiront dès qu'il y a Internet.`;
+    bandeauReseau.className = "bandeau rouge";
+  } else if (!navigator.onLine || !enLigne) {
+    bandeauReseau.textContent = "Pas d'Internet pour le moment. Tu peux continuer : tout partira au retour de la connexion.";
+    bandeauReseau.className = "bandeau jaune";
+  } else {
+    bandeauReseau.className = "bandeau cache";
+  }
+}
+
+window.addEventListener("online", () => { enLigne = true; synchroniser(); });
+window.addEventListener("offline", () => { enLigne = false; afficherEtat(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) synchroniser(); });
+
+document.getElementById("version").textContent = "v" + VERSION_CAISSE;
+document.getElementById("pied").textContent = "Core range les remises quand l'ordinateur du bureau est allumé et connecté (toutes les 15 minutes).";
+
+(async function demarrer() {
+  try { await ouvrirBase(); } catch (erreur) {
+    document.getElementById("reglage-message").textContent = "Cette tablette ne peut pas garder les remises (stockage bloqué). Ouvre la page dans Chrome, pas en navigation privée.";
+  }
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  afficherEcran(lire("session", null) ? "remise" : "reglage");
+  synchroniser();
+  setInterval(synchroniser, 5 * 60 * 1000);
+})();
+</script>
+</body>
+</html>

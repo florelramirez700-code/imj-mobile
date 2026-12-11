@@ -1,0 +1,22 @@
+{
+  "id": "caisse.html",
+  "name": "IMJ Caisse",
+  "short_name": "IMJ Caisse",
+  "start_url": "caisse.html",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F6F9FB",
+  "theme_color": "#002A7D",
+  "icons": [
+    {
+      "src": "logo.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
