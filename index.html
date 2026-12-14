@@ -111,10 +111,21 @@
   }
   #bandeau-envoi .actions { display: flex; gap: 8px; margin-top: 6px; }
   #bandeau-envoi button { margin: 0; padding: 8px; font-size: 13px; }
-  .bouton-plus {
-    background: white; color: #212529; border: 1px solid #E4E9F0;
-    text-align: left; font-weight: 500; margin-top: 8px;
+  /* Le menu, range comme celui d'IMJ Core : il s'ouvre par la gauche. */
+  #menu-fond { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); z-index: 40; }
+  #menu {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 41; width: 290px; max-width: 86vw;
+    background: #002A7D; color: white; overflow-y: auto; overscroll-behavior: contain; padding: 14px 12px 24px;
   }
+  #menu .menu-tete { display: flex; justify-content: space-between; align-items: center; font-size: 17px; font-weight: 600; padding: 0 6px; }
+  #menu .menu-tete button { width: 46px; margin: 0; padding: 8px; background: transparent; font-size: 22px; line-height: 1; }
+  #menu h3 { font-size: 13px; font-weight: 600; color: #A9C4EF; margin: 10px 8px 2px; }
+  #menu .menu-page {
+    display: flex; align-items: center; gap: 12px; text-align: left; background: transparent;
+    margin-top: 0; padding: 11px 10px; font-size: 16px; font-weight: 500;
+  }
+  #menu .menu-page span.image { width: 24px; text-align: center; flex: none; }
+  #menu .menu-page.actif { background: #0346B5; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -550,34 +561,21 @@
         <p id="ga-message"></p>
       </div>
     </div>
-
-    <div id="page-plus" class="cache">
-      <div class="carte">
-        <h2>Autres operations</h2>
-        <button class="bouton-plus" onclick="allerA('mon-papier')">Mes mises sur papier (a la remise des fonds)</button>
-        <button class="bouton-plus" onclick="allerA('credit')">Demander un credit</button>
-        <button class="bouton-plus" onclick="allerA('mes-demandes')">Mes demandes de credit</button>
-        <button class="bouton-plus" onclick="allerA('garants')">Garants a faire signer</button>
-        <button class="bouton-plus" onclick="allerA('gerer-carnet')">Gerer un carnet (+carnet, remplacement)</button>
-        <button class="bouton-plus" onclick="allerA('fermeture')">Fermer un cycle</button>
-        <button class="bouton-plus" onclick="allerA('mes-penalites')">Mes penalites a recuperer</button>
-        <button class="bouton-plus" onclick="allerA('mes-retards')">Mes clients en retard</button>
-        <button class="bouton-plus" onclick="allerA('mes-clients')">Mes clients recents</button>
-        <button class="bouton-plus" onclick="allerA('mon-rapport')">Mon rapport</button>
-      </div>
-    </div>
   </main>
 
   <nav>
     <button id="nav-mise" class="actif" onclick="allerA('mise')">Mise</button>
     <button id="nav-client" onclick="allerA('nouveau-client')">Client</button>
     <button id="nav-attente" onclick="allerA('attente')">Attente<span id="nav-compteur-attente" class="compteur cache"></span></button>
-    <button id="nav-plus" onclick="allerA('plus')">Plus</button>
+    <button id="nav-plus" onclick="ouvrirMenu()">&#9776; Menu</button>
   </nav>
+
+  <div id="menu-fond" class="cache" onclick="fermerMenu()"></div>
+  <div id="menu" class="cache" role="dialog" aria-label="Menu"></div>
 </div>
 
 <script>
-const VERSION_APP = "2026.11.18-4";
+const VERSION_APP = "2026.12.14-1";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 
@@ -1267,6 +1265,7 @@ async function seDeconnecter() {
   if (!confirm(`${avertissement}Se deconnecter ? Il faudra une connexion internet pour se reconnecter.`)) return;
   // Vraie deconnexion : la session (jetons + empreinte) est effacee du telephone.
   await supprimerObjet("session", "agent");
+  fermerMenu();
   document.getElementById("ecran-app").className = "cache";
   document.getElementById("ecran-connexion").className = "visible";
   document.getElementById("login-mdp").value = "";
@@ -1289,11 +1288,51 @@ function afficherApp(session) {
 
 window.addEventListener("online", () => { if (codeAgentConnecte) verifierTelephoneAnnule(); });
 
-const TOUTES_LES_PAGES = ["nouveau-client", "mise", "credit", "mes-demandes", "mon-rapport", "gerer-carnet", "mes-penalites", "mes-clients", "fermeture", "mes-retards", "mon-papier", "garants", "attente", "plus"];
-// Onglet du bas a allumer pour chaque page (toutes les autres pages sont dans "Plus").
+const TOUTES_LES_PAGES = ["nouveau-client", "mise", "credit", "mes-demandes", "mon-rapport", "gerer-carnet", "mes-penalites", "mes-clients", "fermeture", "mes-retards", "mon-papier", "garants", "attente"];
+// Bouton du bas a allumer pour chaque page (les autres pages s'ouvrent par le menu).
 const ONGLET_DE_LA_PAGE = { "mise": "mise", "nouveau-client": "client", "attente": "attente" };
 
+// Le menu de l'agent : memes groupes et meme ordre que le menu d'IMJ Core (GROUPES_MENU dans app_gui.py).
+const MENU_AGENT = [
+  ["Quotidien", [
+    ["mise", "Saisir une mise", "📝"],
+    ["mon-papier", "Mes mises sur papier", "🗒️"],
+    ["mon-rapport", "Mon rapport", "📊"],
+    ["attente", "Attente (à envoyer)", "📱"],
+  ]],
+  ["Clients & Carnets", [
+    ["mes-clients", "Mes clients récents", "🔎"],
+    ["nouveau-client", "Nouveau client", "👥"],
+    ["gerer-carnet", "Gérer un carnet", "📘"],
+    ["fermeture", "Fermer un cycle", "📕"],
+  ]],
+  ["Comptes & Crédits", [
+    ["credit", "Demander un crédit", "📋"],
+    ["mes-demandes", "Mes demandes, crédits à remettre", "🤝"],
+    ["garants", "Garants à faire signer", "✍️"],
+    ["mes-penalites", "Pénalités à récupérer", "⚠️"],
+    ["mes-retards", "Clients en retard", "⏰"],
+  ]],
+];
+
+function ouvrirMenu() {
+  const enAttente = Number(document.getElementById("nav-compteur-attente").textContent) || 0;
+  document.getElementById("menu").innerHTML = `<div class="menu-tete">Menu<button onclick="fermerMenu()" aria-label="Fermer le menu">✕</button></div>`
+    + MENU_AGENT.map(([groupe, pages]) => `<h3>${groupe}</h3>` + pages.map(([page, nom, image]) =>
+      `<button class="menu-page${page === pageCourante ? " actif" : ""}" onclick="allerA('${page}')"><span class="image">${image}</span><span>${nom}${page === "attente" && enAttente ? `<span class="compteur">${enAttente}</span>` : ""}</span></button>`).join("")).join("");
+  document.getElementById("menu").className = "visible";
+  document.getElementById("menu-fond").className = "visible";
+  document.body.style.overflow = "hidden";
+}
+
+function fermerMenu() {
+  document.getElementById("menu").className = "cache";
+  document.getElementById("menu-fond").className = "cache";
+  document.body.style.overflow = "";
+}
+
 function allerA(page) {
+  fermerMenu();
   pageCourante = page;
   actualiserBandeauEnvoi();
   TOUTES_LES_PAGES.forEach(p => {
@@ -2426,7 +2465,7 @@ async function enregistrerOperationCarnetInterne() {
   messageEl.className = "succes";
   messageEl.textContent = operation.type_operation === "changement" && operation.motif === "fin_cycles"
     ? "Enregistre localement. Sera traite a la prochaine synchronisation."
-    : "Enregistre localement. Envoie-le : une fois traite au bureau, le numero du nouveau carnet s'affiche dans Plus > « Mes clients recents ».";
+    : "Enregistre localement. Envoie-le : une fois traite au bureau, le numero du nouveau carnet s'affiche dans Menu > « Mes clients récents ».";
   document.getElementById("gc-telephone-recherche").value = "";
   document.getElementById("gc-mise").value = "";
   document.getElementById("gc-numero-carnet").value = "";
