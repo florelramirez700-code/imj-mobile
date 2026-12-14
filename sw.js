@@ -4,13 +4,26 @@
 // version (les mises a jour arrivent normalement) et on en garde une copie ;
 // sans internet, on sert la derniere copie gardee.
 // Les appels a Supabase (autre adresse) ne sont JAMAIS touches ni gardes.
-const CACHE = "imj-mobile-v2";
+const CACHE = "imj-mobile-v3";
 // pointage.html : la page du telephone de pointage du bureau, qui doit s'ouvrir meme pendant une coupure.
 // caisse.html : la tablette de la caissiere, meme chose.
-const FICHIERS = ["./", "index.html", "manifest.json", "logo.png", "pointage.html", "manifest-pointage.json", "caisse.html", "manifest-caisse.json"];
+const FICHIERS = ["./", "index.html"];
+const AUTRES_FICHIERS = ["manifest.json", "logo.png", "pointage.html", "manifest-pointage.json", "caisse.html", "manifest-caisse.json"];
 
 self.addEventListener("install", (evenement) => {
-  evenement.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FICHIERS)));
+  // L'appli des agents d'abord. Avec un reseau faible, un seul des autres fichiers manque empechait
+  // TOUTE la copie : le telephone n'avait alors rien a ouvrir sans Internet.
+  evenement.waitUntil(caches.open(CACHE).then(async (cache) => {
+    await cache.addAll(FICHIERS);
+    await Promise.all(AUTRES_FICHIERS.map(async (fichier) => {
+      try {
+        await cache.add(fichier);
+      } catch (erreur) {
+        const ancienne = await caches.match(fichier);     // la copie d'avant, si elle existe
+        if (ancienne) await cache.put(fichier, ancienne);
+      }
+    }));
+  }));
   self.skipWaiting();
 });
 
@@ -29,7 +42,7 @@ self.addEventListener("activate", (evenement) => {
 
 // Au bout de DELAI_RESEAU_MS sans reponse (reseau qui accroche), on sert la copie gardee ;
 // la reponse du reseau, si elle arrive plus tard, met la copie a jour pour la prochaine fois.
-const DELAI_RESEAU_MS = 4000;
+const DELAI_RESEAU_MS = 2500;
 
 self.addEventListener("fetch", (evenement) => {
   const requete = evenement.request;
