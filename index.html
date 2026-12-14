@@ -428,10 +428,11 @@
 
         <div id="gc-bloc-carnet-existant">
           <p style="font-size:12px; color:#9B9CA1; margin:10px 0;">Pour un client qui a deja un dossier chez IMJ (un carnet en plus du sien). Recherche possible hors ligne apres une premiere synchronisation.</p>
-          <label>Telephone du client *</label>
-          <input type="tel" id="gc-telephone-recherche">
+          <label>Nom ou telephone du client *</label>
+          <input type="text" id="gc-telephone-recherche" autocomplete="off" placeholder="ex : KOFFI ou 90123456">
           <button onclick="chercherClientExistant()">Chercher</button>
           <p id="gc-recherche-message"></p>
+          <div id="gc-resultats"></div>
           <p id="gc-nom-trouve" style="font-size:15px; margin:6px 0 4px; font-weight:600; color:#0548B3;"></p>
         </div>
 
@@ -575,7 +576,7 @@
 </div>
 
 <script>
-const VERSION_APP = "2026.12.14-2";
+const VERSION_APP = "2026.12.14-3";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 
@@ -2392,18 +2393,92 @@ async function telechargerClientsRecherche() {
   }
 }
 
+// Un client sans telephone porte un code interne (SANS-TEL-XXXXXXXX) : c'est par ce code que le bureau le
+// retrouve, mais l'agent n'a pas a le connaitre. Il cherche par le nom (14/12/2026, nouvelle vague des bloques).
+function telephoneLisible(client) {
+  return /^[\d\s+.-]*\d[\d\s+.-]*$/.test(client.telephone || "") ? client.telephone : "sans telephone";
+}
+
+function nomCompletClient(client) {
+  return `${client.nom || ""} ${client.prenom || ""}`.trim();
+}
+
+function sansAccents(texte) {
+  return String(texte || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+const RESULTATS_MAX = 8;
+let resultatsParNom = [];
+
+// Tous les mots tapes doivent etre dans le nom ou le prenom, sans tenir compte des accents ni de l'ordre.
+async function clientsParNom(texte) {
+  const mots = sansAccents(texte).split(/\s+/).filter(Boolean);
+  return (await listerObjets("clients_cache"))
+    .filter(c => mots.every(mot => sansAccents(nomCompletClient(c)).includes(mot)))
+    .sort((a, b) => nomCompletClient(a).localeCompare(nomCompletClient(b)));
+}
+
+function effacerResultatsClient() {
+  resultatsParNom = [];
+  document.getElementById("gc-resultats").innerHTML = "";
+  document.getElementById("gc-nom-trouve").textContent = "";
+}
+
+async function chercherClientParNom(texte) {
+  const messageEl = document.getElementById("gc-recherche-message");
+  if (texte.replace(/\s/g, "").length < 2) {
+    messageEl.className = "erreur";
+    messageEl.textContent = "Tape au moins 2 lettres du nom.";
+    return;
+  }
+  let trouves = await clientsParNom(texte);
+  if (!trouves.length && navigator.onLine) {     // la liste du telephone est peut-etre ancienne
+    await telechargerClientsRecherche();
+    trouves = await clientsParNom(texte);
+  }
+  if (!trouves.length) {
+    messageEl.className = "erreur";
+    messageEl.textContent = "Aucun client de ta liste ne porte ce nom. Verifie l'orthographe, ou essaie seulement le prenom. S'il a deja eu un carnet chez IMJ, ne le cree pas en nouveau client : appelle le bureau.";
+    return;
+  }
+  resultatsParNom = trouves.slice(0, RESULTATS_MAX);
+  messageEl.className = "";
+  messageEl.textContent = trouves.length > RESULTATS_MAX
+    ? `${trouves.length} clients trouves, voici les ${RESULTATS_MAX} premiers : tape aussi le prenom.`
+    : "Touche le bon client :";
+  document.getElementById("gc-resultats").innerHTML = resultatsParNom.map((c, rang) =>
+    `<button class="secondaire" style="text-align:left; margin-top:6px;" onclick="choisirClientParNom(${rang})">${echapper(nomCompletClient(c))} -- ${echapper(telephoneLisible(c))}</button>`).join("");
+}
+
+function choisirClientParNom(rang) {
+  const client = resultatsParNom[rang];
+  if (!client) return;
+  const memeNom = resultatsParNom.filter(c => sansAccents(nomCompletClient(c)) === sansAccents(nomCompletClient(client))).length;
+  if (memeNom > 1 && !confirm(`${memeNom} clients portent le nom ${nomCompletClient(client)}. Tu as choisi celui avec : ${telephoneLisible(client)}. Si tu n'es pas sur, appuie sur Annuler et appelle le bureau.`)) return;
+  effacerResultatsClient();
+  clientExistantTrouve = client;
+  document.getElementById("gc-recherche-message").textContent = "";
+  document.getElementById("gc-nom-trouve").textContent = `${nomCompletClient(client)} -- ${telephoneLisible(client)}`;
+}
+
 async function chercherClientExistant() {
+  return unSeulALaFois("recherche-client", chercherClientExistantInterne);
+}
+
+async function chercherClientExistantInterne() {
   const telephone = document.getElementById("gc-telephone-recherche").value.trim();
   const messageEl = document.getElementById("gc-recherche-message");
   messageEl.className = "";
   messageEl.textContent = "Recherche...";
   clientExistantTrouve = null;
+  effacerResultatsClient();
 
   if (!telephone) {
     messageEl.className = "erreur";
-    messageEl.textContent = "Le telephone est obligatoire.";
+    messageEl.textContent = "Tape le nom ou le telephone du client.";
     return;
   }
+  if (/[^\d\s+.-]/.test(telephone)) return chercherClientParNom(telephone);
 
   try {
     const reponse = await fetchAvecDelai(`${SUPABASE_URL}/rest/v1/clients_recherche_mobile?telephone=eq.${encodeURIComponent(telephone)}`, {
@@ -2430,7 +2505,7 @@ async function chercherClientExistant() {
 
     if (!Array.isArray(resultats) || !resultats.length) {
       messageEl.className = "erreur";
-      messageEl.textContent = "Aucun client trouve avec ce telephone. Verifie le numero, ou choisis 'Nouveau client' au lieu.";
+      messageEl.textContent = "Aucun client trouve avec ce telephone. Verifie le numero, ou cherche-le par son nom, avant de choisir « Nouveau client ».";
       return;
     }
 
@@ -2457,7 +2532,7 @@ function changerTypeOperationCarnet() {
   document.getElementById("gc-bloc-nouveau-carnet").className = type === "carnet_existant" ? "visible" : "cache";
   document.getElementById("gc-bloc-changement").className = type === "changement" ? "visible" : "cache";
   clientExistantTrouve = null;
-  document.getElementById("gc-nom-trouve").textContent = "";
+  effacerResultatsClient();
   document.getElementById("gc-recherche-message").textContent = "";
   changerMotifCarnet();
 }
@@ -2491,7 +2566,7 @@ async function enregistrerOperationCarnetInterne() {
   };
 
   if (type === "carnet_existant") {
-    if (!clientExistantTrouve) { messageEl.textContent = "Cherche d'abord un client."; return; }
+    if (!clientExistantTrouve) { messageEl.textContent = "Cherche d'abord un client, puis touche son nom."; return; }
     const mise = parseInt(document.getElementById("gc-mise").value);
     if (!mise) { messageEl.textContent = "La mise de depart est obligatoire."; return; }
     if (mise <= 0) { messageEl.textContent = "La mise de depart doit etre superieure a 0."; return; }
