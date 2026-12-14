@@ -126,11 +126,33 @@
   }
   #menu .menu-page span.image { width: 24px; text-align: center; flex: none; }
   #menu .menu-page.actif { background: #0346B5; font-weight: 700; }
+  /* L'appareil photo, dans l'appli. */
+  #appareil { position: fixed; inset: 0; z-index: 60; background: #000000; color: white; }
+  #appareil.visible { display: flex; flex-direction: column; }
+  #appareil .vue { flex: 1; min-height: 0; position: relative; }
+  #appareil video, #appareil .vue img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #appareil p { padding: 10px 14px; font-size: 14px; text-align: center; }
+  #appareil .actions { display: flex; gap: 10px; padding: 0 14px; }
+  #appareil .actions.cache { display: none; }
+  #appareil button:disabled { opacity: 0.4; }
+  #appareil button.secondaire { color: white; border-color: white; }
+  #appareil > button { width: auto; margin: 10px 14px 16px; }
+  .reprise { background: #FFF4DE; border-radius: 8px; padding: 10px; margin-bottom: 8px; font-size: 14px; }
 </style>
 </head>
 <body>
 
-<div id="ecran-connexion" class="visible">
+<div id="ecran-ouverture" class="visible">
+  <main style="padding-top: 60px;">
+    <div class="carte" style="text-align:center;">
+      <h2 style="font-size:20px;">IMJ CORE Mobile</h2>
+      <p id="ouverture-message" style="font-size:15px;">Ouverture...</p>
+      <button id="ouverture-reessayer" class="cache" onclick="location.reload()">Reessayer</button>
+    </div>
+  </main>
+</div>
+
+<div id="ecran-connexion" class="cache">
   <main style="padding-top: 60px;">
     <div class="carte">
       <h2 style="text-align:center; font-size:20px;">IMJ CORE Mobile</h2>
@@ -173,6 +195,10 @@
     <div id="page-nouveau-client" class="cache">
       <div class="carte">
         <h2>Nouveau client</h2>
+        <div id="nc-reprise" class="reprise cache">
+          Cette fiche n'etait pas enregistree : la voici, telle que tu l'avais laissee. Verifie-la, puis appuie sur « Enregistrer le client ».
+          <button type="button" class="secondaire" style="margin-top:8px;" onclick="effacerFicheClient()">Effacer cette fiche</button>
+        </div>
         <label>Nom *</label>
         <input type="text" id="nc-nom">
         <label>Prenom</label>
@@ -239,10 +265,11 @@
         <div style="display:flex; gap:10px;">
           <input type="file" accept="image/*" capture="environment" id="nc-photo-camera" style="display:none;">
           <input type="file" accept="image/*" id="nc-photo-galerie" style="display:none;">
-          <button type="button" class="secondaire" style="width:auto; flex:1;" onclick="document.getElementById('nc-photo-camera').click()">Prendre une photo</button>
+          <button type="button" class="secondaire" style="width:auto; flex:1;" onclick="photographierClient()">Prendre une photo</button>
           <button type="button" class="secondaire" style="width:auto; flex:1;" onclick="document.getElementById('nc-photo-galerie').click()">Choisir dans la galerie</button>
         </div>
         <p id="nc-photo-nom" style="font-size:12px; color:#4A4A4A; margin-top:4px;"></p>
+        <img id="nc-photo-apercu" alt="" style="display:none; width:48%; margin-top:6px; border-radius:6px; border:1px solid #CED4DA;">
         <label style="margin-top:16px; font-weight:600; color:#0548B3;">Tuteur/Parent (si client mineur)</label>
         <label>Nom du tuteur/parent</label>
         <input type="text" id="nc-nom-tuteur">
@@ -288,6 +315,10 @@
     <div id="page-credit" class="cache">
       <div class="carte">
         <h2>Demander un credit</h2>
+        <div id="cr-reprise" class="reprise cache">
+          Cette demande n'etait pas enregistree : la voici. Relis les articles au client et fais-le signer (la signature n'est pas gardee).
+          <button type="button" class="secondaire" style="margin-top:8px;" onclick="annulerSignatureDemandeBureau()">Effacer cette demande</button>
+        </div>
         <p style="font-size:12px; color:#9B9CA1; margin-bottom:10px;">Indique le numero de carnet et le credit que le client veut, lis-lui les articles, photographie sa piece d'identite et fais-le signer. Le bureau verifie s'il y a droit : la reponse, avec la raison si c'est non, arrive dans « Mes demandes de credit ».</p>
         <div id="cr-a-signer" class="cache" style="background:#FFF4DE; border-radius:8px; padding:10px; margin-bottom:8px; font-size:14px;">
           <span id="cr-a-signer-texte"></span>
@@ -328,8 +359,8 @@
           <input type="file" accept="image/*" capture="environment" id="cr-recto" style="display:none;">
           <input type="file" accept="image/*" capture="environment" id="cr-verso" style="display:none;">
           <div style="display:flex; gap:10px;">
-            <button type="button" class="secondaire" style="width:auto; flex:1;" onclick="document.getElementById('cr-recto').click()">Photo du recto *</button>
-            <button type="button" class="secondaire" style="width:auto; flex:1;" onclick="document.getElementById('cr-verso').click()">Photo du verso *</button>
+            <button type="button" class="secondaire" style="width:auto; flex:1;" onclick="photographierPiece('recto')">Photo du recto *</button>
+            <button type="button" class="secondaire" style="width:auto; flex:1;" onclick="photographierPiece('verso')">Photo du verso *</button>
           </div>
           <div style="display:flex; gap:10px; margin-top:6px;">
             <img id="cr-recto-apercu" alt="" style="display:none; width:48%; border-radius:6px; border:1px solid #CED4DA;">
@@ -545,11 +576,11 @@
           <input type="file" accept="image/*" capture="environment" id="ga-recto" style="display:none;">
           <input type="file" accept="image/*" capture="environment" id="ga-verso" style="display:none;">
           <p style="font-size:12px; color:#4A4A4A; margin:10px 0 6px;">Toute la page dans la photo, bien a plat, nette, sans ombre : on doit lire le montant ecrit a la main. Sinon, reprends la photo.</p>
-          <button type="button" class="secondaire" onclick="document.getElementById('ga-papier').click()">Photo du papier signe (copie IMJ) *</button>
+          <button type="button" class="secondaire" onclick="photographierGarant('papier')">Photo du papier signe (copie IMJ) *</button>
           <img id="ga-papier-apercu" alt="" style="display:none; width:100%; margin-top:6px; border-radius:6px; border:1px solid #CED4DA;">
           <div style="display:flex; gap:10px; margin-top:10px;">
-            <button type="button" class="secondaire" style="width:auto; flex:1;" onclick="document.getElementById('ga-recto').click()">Piece du garant : recto *</button>
-            <button type="button" class="secondaire" style="width:auto; flex:1;" onclick="document.getElementById('ga-verso').click()">Piece du garant : verso *</button>
+            <button type="button" class="secondaire" style="width:auto; flex:1;" onclick="photographierGarant('recto')">Piece du garant : recto *</button>
+            <button type="button" class="secondaire" style="width:auto; flex:1;" onclick="photographierGarant('verso')">Piece du garant : verso *</button>
           </div>
           <div style="display:flex; gap:10px; margin-top:6px;">
             <img id="ga-recto-apercu" alt="" style="display:none; width:48%; border-radius:6px; border:1px solid #CED4DA;">
@@ -557,7 +588,7 @@
           </div>
           <label style="display:flex; gap:8px; align-items:center; font-size:14px; margin-top:10px;"><input type="checkbox" id="ga-piece-vue" style="width:auto;"> J'ai vu la piece d'identite du garant : c'est bien la personne qui a signe.</label>
           <button onclick="enregistrerPhotosGarant()" style="margin-top:12px;">Enregistrer les photos</button>
-          <button type="button" class="secondaire" style="margin-top:6px;" onclick="fermerFormulaireGarant()">Annuler</button>
+          <button type="button" class="secondaire" style="margin-top:6px;" onclick="annulerPhotosGarant()">Annuler</button>
         </div>
         <p id="ga-message"></p>
       </div>
@@ -573,16 +604,51 @@
 
   <div id="menu-fond" class="cache" onclick="fermerMenu()"></div>
   <div id="menu" class="cache" role="dialog" aria-label="Menu"></div>
+
+  <div id="appareil" class="cache" role="dialog" aria-label="Appareil photo">
+    <p id="appareil-message"></p>
+    <div class="vue">
+      <video id="appareil-video" autoplay playsinline muted></video>
+      <img id="appareil-apercu" alt="Photo prise" class="cache">
+    </div>
+    <div id="appareil-prise" class="actions">
+      <button type="button" class="secondaire" onclick="fermerAppareil(null)">Annuler</button>
+      <button type="button" id="appareil-declencheur" onclick="declencherPhoto()">Prendre</button>
+    </div>
+    <div id="appareil-choix" class="actions cache">
+      <button type="button" class="secondaire" onclick="reprendrePhoto()">Reprendre</button>
+      <button type="button" onclick="fermerAppareil(photoPrise)">Garder</button>
+    </div>
+    <button type="button" class="secondaire" onclick="utiliserAppareilDuTelephone()">Photo floue ? Utiliser l'appareil du telephone</button>
+  </div>
 </div>
 
 <script>
-const VERSION_APP = "2026.12.14-3";
+const VERSION_APP = "2026.12.14-4";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 
 let db;
-const requeteDB = indexedDB.open("imj_mobile", 16);
-requeteDB.onupgradeneeded = (e) => {
+
+// L'ecran de connexion ne se montre que si l'on SAIT que personne n'est connecte. Avant, il etait affiche
+// des le depart : quand la memoire du telephone tardait a s'ouvrir (appli fermee de force par Android),
+// l'agent toujours connecte restait bloque devant « Se connecter » (14/12/2026).
+function montrerConnexion() {
+  clearTimeout(minuteurOuverture);
+  document.getElementById("ecran-ouverture").className = "cache";
+  document.getElementById("ecran-connexion").className = "visible";
+}
+
+function montrerOuvertureBloquee() {
+  if (document.getElementById("ecran-ouverture").className !== "visible") return;
+  document.getElementById("ouverture-message").textContent =
+    "Le telephone tarde a ouvrir l'appli. Appuie sur « Reessayer ». Si ca continue, redemarre le telephone. N'efface pas l'appli ni ses donnees : ce qui n'est pas encore envoye y est garde.";
+  document.getElementById("ouverture-reessayer").className = "";
+}
+
+const minuteurOuverture = setTimeout(montrerOuvertureBloquee, 8000);
+
+function creerMagasins(e) {
   db = e.target.result;
   if (!db.objectStoreNames.contains("session")) db.createObjectStore("session", { keyPath: "cle" });
   if (!db.objectStoreNames.contains("clients")) db.createObjectStore("clients", { keyPath: "id_local" });
@@ -601,11 +667,22 @@ requeteDB.onupgradeneeded = (e) => {
   if (!db.objectStoreNames.contains("signalements")) db.createObjectStore("signalements", { keyPath: "id_local" });
   if (!db.objectStoreNames.contains("papiers_du_jour")) db.createObjectStore("papiers_du_jour", { keyPath: "id_local" });
   if (!db.objectStoreNames.contains("garants_signes")) db.createObjectStore("garants_signes", { keyPath: "id_local" });
-};
-requeteDB.onsuccess = (e) => {
-  db = e.target.result;
-  verifierSessionExistante();
-};
+}
+
+function ouvrirBase(auDemarrage) {
+  const requete = indexedDB.open("imj_mobile", 16);
+  requete.onupgradeneeded = creerMagasins;
+  requete.onsuccess = (e) => {
+    db = e.target.result;
+    db.onclose = () => ouvrirBase(false);     // fermee de force par le telephone : on la rouvre
+    if (auDemarrage) verifierSessionExistante().catch(montrerOuvertureBloquee);
+  };
+  requete.onerror = montrerOuvertureBloquee;
+}
+ouvrirBase(true);
+
+// Quand le telephone est plein, Android efface d'abord les applis qui ne l'ont pas demande : on le demande.
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
 // Un reseau qui "accroche" sans couper ne doit pas bloquer l'ecran : au bout du delai, on passe a la copie gardee.
 // Pendant un envoi, apres PANNES_MAX demandes de suite sans reponse, les suivantes s'arretent tout de
@@ -1124,10 +1201,13 @@ async function verifierSessionExistante() {
     }
     if (session.verrouillee) {     // « Sortir » sans Internet : le mot de passe suffit pour revenir
       document.getElementById("login-code").value = session.code;
+      montrerConnexion();
       verifierTelephoneAnnule();
       return;
     }
     afficherApp(session);
+  } else {
+    montrerConnexion();
   }
 }
 
@@ -1329,6 +1409,7 @@ function poserGardeRetour() {
 window.addEventListener("click", poserGardeRetour, true);
 window.addEventListener("popstate", () => {
   poserGardeRetour();
+  if (document.getElementById("appareil").className === "visible") { fermerAppareil(null); return; }
   if (!codeAgentConnecte) return;
   if (document.getElementById("menu").className === "visible") fermerMenu();
   else if (pageCourante !== "mise") allerA("mise");
@@ -1336,6 +1417,8 @@ window.addEventListener("popstate", () => {
 
 function afficherApp(session) {
   document.getElementById("header-nom").textContent = `${session.nom} (${session.code})`;
+  clearTimeout(minuteurOuverture);
+  document.getElementById("ecran-ouverture").className = "cache";
   document.getElementById("ecran-connexion").className = "cache";
   document.getElementById("ecran-app").className = "visible";
   codeAgentConnecte = session.code;
@@ -1343,7 +1426,7 @@ function afficherApp(session) {
   afficherBandeauHeure();
   rafraichirListeAttente();
   rafraichirListeClientsLocaux();
-  chargerListeCarnets().then(telechargerListeCarnets);
+  chargerListeCarnets().then(reprendreBrouillons).catch(() => {}).then(telechargerListeCarnets);
   verifierTelephoneAnnule();
 }
 
@@ -1413,7 +1496,7 @@ function allerA(page) {
   if (page === "mes-retards") chargerMesRetards();
   if (page === "mes-penalites") chargerMesPenalites();
   if (page === "mes-clients") chargerEcranMesClients();
-  if (page === "garants") { fermerFormulaireGarant(); chargerGarantsASigner(); }
+  if (page === "garants") { fermerFormulaireGarant(); chargerGarantsASigner().then(reprendreGarant); }
 }
 
 document.getElementById("m-mode").addEventListener("change", (e) => {
@@ -1442,13 +1525,298 @@ async function rafraichirListeClientsLocaux() {
     });
 }
 
-function fichierVersBase64(fichier) {
+// ---- L'appareil photo dans l'appli (14/12/2026) ----------------------------------------------
+// Avant, « Prendre une photo » ouvrait l'appareil photo du telephone. L'appli passait derriere, et Android
+// la fermait quand la memoire manquait : la fiche en cours etait perdue. Ici l'appli reste devant.
+// L'appareil du telephone reste possible (camera refusee, ou photo pas assez nette).
+let fluxCamera = null;
+let photoPrise = null;
+let demandePhoto = null;      // { coteMax, qualite, champ, recevoir }
+let numeroOuverture = 0;      // une camera qui s'ouvre apres « Annuler » est refermee tout de suite
+
+function arreterCamera() {
+  numeroOuverture++;
+  if (fluxCamera) fluxCamera.getTracks().forEach(piste => piste.stop());
+  fluxCamera = null;
+  document.getElementById("appareil-video").srcObject = null;
+}
+
+function ouvrirAppareil(demande) {
+  demandePhoto = demande;
+  document.getElementById("appareil").className = "visible";
+  reprendrePhoto();
+}
+
+async function reprendrePhoto() {
+  arreterCamera();
+  photoPrise = null;
+  const ouverture = numeroOuverture;
+  const messageEl = document.getElementById("appareil-message");
+  const declencheur = document.getElementById("appareil-declencheur");
+  const video = document.getElementById("appareil-video");
+  const apercu = document.getElementById("appareil-apercu");
+  const grande = demandePhoto.coteMax > 1000;     // piece ou papier : le texte doit rester lisible
+  apercu.removeAttribute("src");
+  apercu.className = "cache";
+  document.getElementById("appareil-choix").className = "actions cache";
+  document.getElementById("appareil-prise").className = "actions";
+  declencheur.disabled = true;
+  messageEl.textContent = "Ouverture de la camera... Si le telephone demande l'autorisation, appuie sur « Autoriser ».";
+  try {
+    const flux = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: grande ? 2560 : 1280 }, height: { ideal: grande ? 1440 : 960 } },
+    });
+    if (ouverture !== numeroOuverture) { flux.getTracks().forEach(piste => piste.stop()); return; }
+    fluxCamera = flux;
+    video.srcObject = flux;
+    await video.play();
+    if (ouverture !== numeroOuverture) return;
+    declencheur.disabled = false;
+    messageEl.textContent = "Cadre bien, puis appuie sur « Prendre ».";
+  } catch (erreur) {
+    if (ouverture !== numeroOuverture) return;
+    arreterCamera();
+    messageEl.textContent = "La camera ne s'ouvre pas ici. Appuie en bas sur « Utiliser l'appareil du telephone » : ce que tu as tape est garde.";
+  }
+}
+
+function dessinerReduite(source, largeur, hauteur, coteMax, qualite) {
+  const echelle = Math.min(1, coteMax / Math.max(largeur, hauteur));
+  const toile = document.createElement("canvas");
+  toile.width = Math.max(1, Math.round(largeur * echelle));
+  toile.height = Math.max(1, Math.round(hauteur * echelle));
+  toile.getContext("2d").drawImage(source, 0, 0, toile.width, toile.height);
+  const reduite = toile.toDataURL("image/jpeg", qualite);
+  toile.width = 0;      // rend la memoire tout de suite
+  if (!reduite.startsWith("data:image/jpeg")) throw new Error("photo illisible");
+  return reduite;
+}
+
+function declencherPhoto() {
+  const video = document.getElementById("appareil-video");
+  const messageEl = document.getElementById("appareil-message");
+  if (!fluxCamera || !video.videoWidth) return;
+  try {
+    photoPrise = dessinerReduite(video, video.videoWidth, video.videoHeight, demandePhoto.coteMax, demandePhoto.qualite);
+  } catch (erreur) {
+    messageEl.textContent = "La photo n'a pas pu etre prise. Essaie encore.";
+    return;
+  }
+  arreterCamera();
+  const apercu = document.getElementById("appareil-apercu");
+  apercu.src = photoPrise;
+  apercu.className = "visible";
+  document.getElementById("appareil-prise").className = "actions cache";
+  document.getElementById("appareil-choix").className = "actions";
+  messageEl.textContent = "La photo est bien nette ?";
+}
+
+function fermerAppareil(photo) {
+  arreterCamera();
+  const demande = demandePhoto;
+  demandePhoto = null;
+  photoPrise = null;
+  document.getElementById("appareil-apercu").removeAttribute("src");
+  document.getElementById("appareil").className = "cache";
+  if (photo && demande) demande.recevoir(photo);
+}
+
+function utiliserAppareilDuTelephone() {
+  const champ = demandePhoto && document.getElementById(demandePhoto.champ);
+  fermerAppareil(null);
+  if (champ) { champ.value = ""; champ.click(); }
+}
+
+// Une camera ouverte derriere une autre appli prend de la memoire pour rien : fermee, puis rouverte au retour.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (fluxCamera) arreterCamera();
+  } else if (demandePhoto && !photoPrise && !fluxCamera) {
+    reprendrePhoto();
+  }
+});
+
+// Photo de la galerie ou de l'appareil du telephone : reduite sans passer par une copie entiere en texte.
+function reduireFichierPhoto(fichier, coteMax, qualite) {
   return new Promise((resolve, reject) => {
-    const lecteur = new FileReader();
-    lecteur.onload = () => resolve(lecteur.result);
-    lecteur.onerror = reject;
-    lecteur.readAsDataURL(fichier);
+    const adresse = URL.createObjectURL(fichier);
+    const image = new Image();
+    image.onload = () => {
+      try {
+        resolve(dessinerReduite(image, image.naturalWidth, image.naturalHeight, coteMax, qualite));
+      } catch (erreur) {
+        reject(erreur);
+      }
+      URL.revokeObjectURL(adresse);
+    };
+    image.onerror = () => { URL.revokeObjectURL(adresse); reject(new Error("photo illisible")); };
+    image.src = adresse;
   });
+}
+
+async function recevoirFichierPhoto(champ, coteMax, qualite, recevoir) {
+  const fichier = champ.files[0];
+  if (!fichier) return;
+  try {
+    recevoir(await reduireFichierPhoto(fichier, coteMax, qualite));
+  } catch (erreur) {
+    alert("Cette photo ne peut pas etre lue. Reprends-la.");
+  }
+  champ.value = "";     // ne garde pas la grande photo en memoire
+}
+
+function montrerApercu(id, photo) {
+  const apercu = document.getElementById(id);
+  if (photo) apercu.src = photo; else apercu.removeAttribute("src");
+  apercu.style.display = photo ? "block" : "none";
+}
+
+// ---- Fiches en cours de saisie (brouillons) ----------------------------------------------------
+// Ce qui est tape est garde dans le telephone au fur et a mesure, pour l'agent connecte seulement. Si
+// l'appli se ferme, la fiche revient a l'ouverture. La photo est a part : on ne la reecrit pas a chaque lettre.
+function cleBrouillon(nom, code = codeAgentConnecte) {
+  return `brouillon-${nom}:${code}`;
+}
+
+// Sans attente avant l'ecriture : un brouillon ne peut pas arriver APRES l'enregistrement qui l'efface.
+function garderBrouillon(nom, donnees) {
+  if (!codeAgentConnecte) return;
+  const cle = cleBrouillon(nom);
+  const ecriture = donnees
+    ? stockerObjet("copies_ecrans", { cle: cle, donnees: donnees, date_copie: new Date().toISOString() })
+    : supprimerObjet("copies_ecrans", cle);
+  Promise.resolve(ecriture).catch(() => {});     // telephone plein : la saisie continue quand meme
+}
+
+function lireBrouillon(nom, code) {
+  return lireObjet("copies_ecrans", cleBrouillon(nom, code));
+}
+
+// L'enregistrement et l'effacement du brouillon en une seule fois : si l'appli se ferme juste la, la fiche
+// est soit enregistree, soit encore en brouillon, jamais les deux (elle serait saisie en double).
+function stockerEtFinirBrouillons(magasin, objet, noms) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([magasin, "copies_ecrans"], "readwrite");
+    tx.objectStore(magasin).put(objet);
+    noms.forEach(nom => tx.objectStore("copies_ecrans").delete(cleBrouillon(nom, objet.agent_id)));
+    tx.oncomplete = resolve;
+    tx.onerror = tx.onabort = () => reject(tx.error || new Error("telephone plein"));
+  });
+}
+
+const MESSAGE_PAS_ENREGISTRE = "Pas enregistre : le telephone n'a peut-etre plus de place. Libere de la place (videos, photos), puis appuie encore.";
+
+const LISTES_CLIENT = ["nc-profession", "nc-type", "nc-categorie"];
+const TEXTES_CLIENT = ["nc-nom", "nc-prenom", "nc-telephone", "nc-quartier", "nc-mise", "nc-nom-tuteur", "nc-telephone-tuteur", "nc-lien-parente"];
+let photoClient = null;
+
+function recevoirPhotoClient(photo) {
+  photoClient = photo;
+  montrerApercu("nc-photo-apercu", photo);
+  document.getElementById("nc-photo-nom").textContent = "Photo prete.";
+  garderBrouillon("client-photo", photo);
+  garderFicheClient();
+}
+
+function photographierClient() {
+  ouvrirAppareil({ coteMax: PHOTO_COTE_MAX, qualite: PHOTO_QUALITE, champ: "nc-photo-camera", recevoir: recevoirPhotoClient });
+}
+
+function garderFicheClient() {
+  const fiche = { sans_telephone: document.getElementById("nc-pas-de-telephone").checked };
+  [...TEXTES_CLIENT, ...LISTES_CLIENT].forEach(id => { fiche[id] = document.getElementById(id).value; });
+  const commencee = !!photoClient || fiche.sans_telephone || TEXTES_CLIENT.some(id => fiche[id].trim());
+  garderBrouillon("client", commencee ? fiche : null);
+}
+
+function majTelephoneClient() {
+  const sans = document.getElementById("nc-pas-de-telephone").checked;
+  const champ = document.getElementById("nc-telephone");
+  if (sans) champ.value = "";
+  champ.disabled = sans;
+  champ.placeholder = sans ? "Identifiant genere automatiquement" : "";
+}
+
+function viderFicheClient() {
+  TEXTES_CLIENT.forEach(id => { document.getElementById(id).value = ""; });
+  document.getElementById("nc-profession").selectedIndex = 0;
+  document.getElementById("nc-pas-de-telephone").checked = false;
+  majTelephoneClient();
+  document.getElementById("nc-photo-camera").value = "";
+  document.getElementById("nc-photo-galerie").value = "";
+  document.getElementById("nc-photo-nom").textContent = "";
+  photoClient = null;
+  montrerApercu("nc-photo-apercu", null);
+  document.getElementById("nc-reprise").className = "reprise cache";
+}
+
+function effacerFicheClient() {
+  if (!confirm("Effacer cette fiche ? Ce client n'est pas enregistre.")) return;
+  viderFicheClient();
+  garderBrouillon("client", null);
+  garderBrouillon("client-photo", null);
+}
+
+function garderDemandeCredit() {
+  const valeur = id => document.getElementById(id).value;
+  const demande = {
+    carnet: valeur("cr-carnet"), type: valeur("cr-type"), commentaire: valeur("cr-commentaire"),
+    type_piece: valeur("cr-type-piece"), numero_piece: valeur("cr-numero-piece"),
+    piece_changee: document.getElementById("cr-piece-changee").checked,
+    demande_bureau: demandeBureauASigner,
+  };
+  const commencee = demande.carnet || demande.type || demande.commentaire || demande.numero_piece || photoPieceRecto || photoPieceVerso;
+  garderBrouillon("credit", commencee ? demande : null);
+}
+
+function finirBrouillonCredit() {
+  ["credit", "credit-recto", "credit-verso"].forEach(nom => garderBrouillon(nom, null));
+}
+
+// A l'ouverture : les fiches laissees par CET agent reviennent a l'ecran. On ouvre la plus recente si elle
+// est d'aujourd'hui ; une plus ancienne attend sur sa page.
+async function reprendreBrouillons() {
+  const code = codeAgentConnecte;
+  if (!code) return;
+  const lus = {};
+  for (const nom of ["client", "client-photo", "credit", "credit-recto", "credit-verso", "garant"]) lus[nom] = await lireBrouillon(nom, code);
+  if (code !== codeAgentConnecte) return;
+  const donnees = nom => (lus[nom] ? lus[nom].donnees : null);
+
+  viderFicheClient();      // telephone partage : jamais la fiche de l'agent precedent
+  const fiche = donnees("client");
+  if (fiche) {
+    [...TEXTES_CLIENT, ...LISTES_CLIENT].forEach(id => { document.getElementById(id).value = fiche[id]; });
+    document.getElementById("nc-pas-de-telephone").checked = !!fiche.sans_telephone;
+    majTelephoneClient();
+    photoClient = donnees("client-photo");
+    montrerApercu("nc-photo-apercu", photoClient);
+    document.getElementById("nc-photo-nom").textContent = photoClient ? "Photo prete." : "";
+    document.getElementById("nc-reprise").className = "reprise";
+  }
+
+  reinitialiserEcranCredit();
+  const demande = donnees("credit");
+  if (demande) {
+    if (demande.demande_bureau) installerDemandeBureau(demande.demande_bureau);
+    [["cr-carnet", "carnet"], ["cr-type", "type"], ["cr-commentaire", "commentaire"], ["cr-type-piece", "type_piece"], ["cr-numero-piece", "numero_piece"]]
+      .forEach(([id, champ]) => { document.getElementById(id).value = demande[champ] || ""; });
+    document.getElementById("cr-piece-changee").checked = !!demande.piece_changee;
+    photoPieceRecto = donnees("credit-recto");
+    photoPieceVerso = donnees("credit-verso");
+    montrerApercu("cr-recto-apercu", photoPieceRecto);
+    montrerApercu("cr-verso-apercu", photoPieceVerso);
+    afficherNomDuCarnet("cr-carnet");
+    majBlocPiece();
+    document.getElementById("cr-reprise").className = "reprise";
+  }
+
+  const aujourdhui = new Date().toDateString();
+  const recentes = [["client", "nouveau-client"], ["credit", "credit"], ["garant", "garants"]]
+    .filter(([nom]) => lus[nom] && new Date(lus[nom].date_copie).toDateString() === aujourdhui)
+    .sort((a, b) => lus[b[0]].date_copie.localeCompare(lus[a[0]].date_copie));
+  if (recentes.length) allerA(recentes[0][1]);
 }
 
 // Une photo d'appareil pese plusieurs Mo : sur le reseau du terrain, l'envoi echoue souvent.
@@ -1533,17 +1901,6 @@ async function enregistrerClientInterne() {
   const session = await lireObjet("session", "agent");
   const idLocal = genererUUID();
 
-  const fichierPhoto = document.getElementById("nc-photo-camera").files[0] || document.getElementById("nc-photo-galerie").files[0] || null;
-
-  let photoBase64 = null;
-  if (fichierPhoto) {
-    try {
-      photoBase64 = await reduirePhoto(await fichierVersBase64(fichierPhoto));
-    } catch (e) {
-      photoBase64 = null;
-    }
-  }
-
   const client = {
     id_local: idLocal,
     agent_id: session.code,
@@ -1558,7 +1915,7 @@ async function enregistrerClientInterne() {
     nom_tuteur: document.getElementById("nc-nom-tuteur").value.trim() || null,
     telephone_tuteur: document.getElementById("nc-telephone-tuteur").value.trim() || null,
     lien_parente_tuteur: document.getElementById("nc-lien-parente").value.trim() || null,
-    photo_base64: photoBase64,
+    photo_base64: photoClient,
     photo_url: null,
     date_creation: maintenant().toISOString().split("T")[0],
     created_at: maintenant().toISOString(),
@@ -1566,40 +1923,26 @@ async function enregistrerClientInterne() {
     synchronise: false
   };
 
-  await stockerObjet("clients", client);
+  try {
+    await stockerEtFinirBrouillons("clients", client, ["client", "client-photo"]);
+  } catch (erreur) {
+    messageEl.textContent = MESSAGE_PAS_ENREGISTRE;
+    return;
+  }
 
   messageEl.className = "succes";
   messageEl.textContent = "Client enregistre localement. Sera synchronise plus tard.";
-  ["nc-nom", "nc-prenom", "nc-telephone", "nc-quartier", "nc-mise", "nc-nom-tuteur", "nc-telephone-tuteur", "nc-lien-parente"].forEach(id => document.getElementById(id).value = "");
-  document.getElementById("nc-pas-de-telephone").checked = false;
-  document.getElementById("nc-telephone").disabled = false;
-  document.getElementById("nc-telephone").placeholder = "";
-  document.getElementById("nc-photo-camera").value = "";
-  document.getElementById("nc-photo-galerie").value = "";
-  document.getElementById("nc-photo-nom").textContent = "";
-  document.getElementById("nc-profession").selectedIndex = 0;
+  viderFicheClient();
   rafraichirListeAttente();
   rafraichirListeClientsLocaux();
 }
 
-document.getElementById("nc-pas-de-telephone").addEventListener("change", (e) => {
-  const champTelephone = document.getElementById("nc-telephone");
-  if (e.target.checked) {
-    champTelephone.value = "";
-    champTelephone.disabled = true;
-    champTelephone.placeholder = "Identifiant genere automatiquement";
-  } else {
-    champTelephone.disabled = false;
-    champTelephone.placeholder = "";
-  }
-});
-
-document.getElementById("nc-photo-camera").addEventListener("change", (e) => {
-  if (e.target.files[0]) document.getElementById("nc-photo-nom").textContent = "Photo prise : " + e.target.files[0].name;
-});
-document.getElementById("nc-photo-galerie").addEventListener("change", (e) => {
-  if (e.target.files[0]) document.getElementById("nc-photo-nom").textContent = "Photo choisie : " + e.target.files[0].name;
-});
+document.getElementById("nc-pas-de-telephone").addEventListener("change", majTelephoneClient);
+["input", "change"].forEach(evenement => document.getElementById("page-nouveau-client").addEventListener(evenement, (e) => {
+  if (e.target.type !== "file") garderFicheClient();
+}));
+["nc-photo-camera", "nc-photo-galerie"].forEach(id => document.getElementById(id).addEventListener("change",
+  (e) => recevoirFichierPhoto(e.target, PHOTO_COTE_MAX, PHOTO_QUALITE, recevoirPhotoClient)));
 
 async function televerserPhoto(blob, nomFichier) {
   const url = `${SUPABASE_URL}/storage/v1/object/photos_clients/${nomFichier}`;
@@ -1767,38 +2110,22 @@ let photoPieceRecto = null;
 let photoPieceVerso = null;
 let signatureTracee = false;
 
-function reduirePhotoPiece(base64DataUrl, coteMax = PIECE_COTE_MAX) {
-  return new Promise((resolve) => {
-    const image = new Image();
-    image.onload = () => {
-      try {
-        const echelle = Math.min(1, coteMax / Math.max(image.width, image.height));
-        const toile = document.createElement("canvas");
-        toile.width = Math.max(1, Math.round(image.width * echelle));
-        toile.height = Math.max(1, Math.round(image.height * echelle));
-        toile.getContext("2d").drawImage(image, 0, 0, toile.width, toile.height);
-        const reduite = toile.toDataURL("image/jpeg", PIECE_QUALITE);
-        resolve(reduite && reduite.startsWith("data:image/jpeg") ? reduite : base64DataUrl);
-      } catch (e) {
-        resolve(base64DataUrl);
-      }
-    };
-    image.onerror = () => resolve(base64DataUrl);
-    image.src = base64DataUrl;
-  });
-}
-
-async function prendrePhotoPiece(cote, fichier) {
-  if (!fichier) return;
-  const photo = await reduirePhotoPiece(await fichierVersBase64(fichier));
+function recevoirPhotoPiece(cote, photo) {
   if (cote === "recto") photoPieceRecto = photo; else photoPieceVerso = photo;
-  const apercu = document.getElementById(`cr-${cote}-apercu`);
-  apercu.src = photo;
-  apercu.style.display = "block";
+  montrerApercu(`cr-${cote}-apercu`, photo);
+  garderBrouillon(`credit-${cote}`, photo);
+  garderDemandeCredit();
 }
 
-document.getElementById("cr-recto").addEventListener("change", (e) => prendrePhotoPiece("recto", e.target.files[0]));
-document.getElementById("cr-verso").addEventListener("change", (e) => prendrePhotoPiece("verso", e.target.files[0]));
+function photographierPiece(cote) {
+  ouvrirAppareil({ coteMax: PIECE_COTE_MAX, qualite: PIECE_QUALITE, champ: `cr-${cote}`, recevoir: photo => recevoirPhotoPiece(cote, photo) });
+}
+
+["recto", "verso"].forEach(cote => document.getElementById(`cr-${cote}`).addEventListener("change",
+  (e) => recevoirFichierPhoto(e.target, PIECE_COTE_MAX, PIECE_QUALITE, photo => recevoirPhotoPiece(cote, photo))));
+["input", "change"].forEach(evenement => document.getElementById("page-credit").addEventListener(evenement, (e) => {
+  if (e.target.type !== "file") garderDemandeCredit();
+}));
 document.getElementById("cr-carnet").addEventListener("input", () => majBlocPiece());
 
 // Le bureau a-t-il deja la piece de ce client ?
@@ -1947,8 +2274,14 @@ function ouvrirSignatureDemandeBureau(demandeId) {
   const d = listeASigner.find(x => Number(x.demande_id) === Number(demandeId));
   if (!d) return;
   reinitialiserEcranCredit();
-  demandeBureauASigner = d;
+  finirBrouillonCredit();
+  installerDemandeBureau(d);
   allerA("credit");
+  garderDemandeCredit();
+}
+
+function installerDemandeBureau(d) {
+  demandeBureauASigner = d;
   document.getElementById("cr-carnet").value = d.numero_carnet;
   document.getElementById("cr-carnet").readOnly = true;
   afficherNomDuCarnet("cr-carnet");
@@ -1963,12 +2296,14 @@ function ouvrirSignatureDemandeBureau(demandeId) {
 
 function annulerSignatureDemandeBureau() {
   reinitialiserEcranCredit();
+  finirBrouillonCredit();
   preparerEcranCredit();
 }
 
 function reinitialiserEcranCredit() {
   demandeBureauASigner = null;
   document.getElementById("cr-a-signer").className = "cache";
+  document.getElementById("cr-reprise").className = "reprise cache";
   const champCarnet = document.getElementById("cr-carnet");
   champCarnet.value = "";
   champCarnet.readOnly = false;
@@ -2055,7 +2390,12 @@ async function enregistrerDemandeCreditInterne() {
     synchronise: false
   };
 
-  await stockerObjet("demandes_credit", demande);
+  try {
+    await stockerEtFinirBrouillons("demandes_credit", demande, ["credit", "credit-recto", "credit-verso"]);
+  } catch (erreur) {
+    messageEl.textContent = MESSAGE_PAS_ENREGISTRE;
+    return;
+  }
 
   reinitialiserEcranCredit();
   messageEl.className = "succes";
@@ -2125,6 +2465,11 @@ function viderPhotosGarant() {
 }
 
 function ouvrirPhotosGarant(engagementId) {
+  finirBrouillonGarant();
+  montrerFormulaireGarant(engagementId);
+}
+
+function montrerFormulaireGarant(engagementId) {
   const g = listeGarants.find(x => Number(x.engagement_id) === Number(engagementId));
   if (!g) return;
   garantEnCours = g;
@@ -2142,18 +2487,51 @@ function fermerFormulaireGarant() {
   document.getElementById("ga-formulaire").className = "cache";
 }
 
-async function prendrePhotoGarant(quoi, fichier) {
-  if (!fichier) return;
-  const photo = await reduirePhotoPiece(await fichierVersBase64(fichier), quoi === "papier" ? PAPIER_COTE_MAX : PIECE_COTE_MAX);
-  photosGarant[quoi] = photo;
-  const apercu = document.getElementById(`ga-${quoi}-apercu`);
-  apercu.src = photo;
-  apercu.style.display = "block";
+function finirBrouillonGarant() {
+  ["garant", "garant-papier", "garant-recto", "garant-verso"].forEach(nom => garderBrouillon(nom, null));
 }
 
-document.getElementById("ga-papier").addEventListener("change", (e) => prendrePhotoGarant("papier", e.target.files[0]));
-document.getElementById("ga-recto").addEventListener("change", (e) => prendrePhotoGarant("recto", e.target.files[0]));
-document.getElementById("ga-verso").addEventListener("change", (e) => prendrePhotoGarant("verso", e.target.files[0]));
+function annulerPhotosGarant() {
+  fermerFormulaireGarant();
+  finirBrouillonGarant();
+}
+
+// Les photos deja prises pour un garant, si elles n'ont pas ete enregistrees.
+async function reprendreGarant() {
+  const code = codeAgentConnecte;
+  const garde = await lireBrouillon("garant", code);
+  if (!garde) return;
+  const photos = {};
+  for (const quoi of ["papier", "recto", "verso"]) photos[quoi] = await lireBrouillon(`garant-${quoi}`, code);
+  if (code !== codeAgentConnecte || garantEnCours || pageCourante !== "garants") return;
+  if (!listeGarants.some(g => Number(g.engagement_id) === Number(garde.donnees.engagement_id))) return;
+  montrerFormulaireGarant(garde.donnees.engagement_id);
+  ["papier", "recto", "verso"].forEach(quoi => {
+    photosGarant[quoi] = photos[quoi] ? photos[quoi].donnees : null;
+    montrerApercu(`ga-${quoi}-apercu`, photosGarant[quoi]);
+  });
+  document.getElementById("ga-message").className = "";
+  document.getElementById("ga-message").textContent = "Ces photos n'etaient pas enregistrees : les voici. Termine, puis appuie sur « Enregistrer les photos ».";
+}
+
+function recevoirPhotoGarant(quoi, photo) {
+  if (!garantEnCours) return;
+  photosGarant[quoi] = photo;
+  montrerApercu(`ga-${quoi}-apercu`, photo);
+  garderBrouillon(`garant-${quoi}`, photo);
+  garderBrouillon("garant", { engagement_id: Number(garantEnCours.engagement_id) });
+}
+
+function coteMaxGarant(quoi) {
+  return quoi === "papier" ? PAPIER_COTE_MAX : PIECE_COTE_MAX;
+}
+
+function photographierGarant(quoi) {
+  ouvrirAppareil({ coteMax: coteMaxGarant(quoi), qualite: PIECE_QUALITE, champ: `ga-${quoi}`, recevoir: photo => recevoirPhotoGarant(quoi, photo) });
+}
+
+["papier", "recto", "verso"].forEach(quoi => document.getElementById(`ga-${quoi}`).addEventListener("change",
+  (e) => recevoirFichierPhoto(e.target, coteMaxGarant(quoi), PIECE_QUALITE, photo => recevoirPhotoGarant(quoi, photo))));
 
 async function enregistrerPhotosGarant() {
   return unSeulALaFois("photos-garant", enregistrerPhotosGarantInterne);
@@ -2189,7 +2567,12 @@ async function enregistrerPhotosGarantInterne() {
     piece_verso_url: null,
     synchronise: false
   };
-  await stockerObjet("garants_signes", ligne);
+  try {
+    await stockerEtFinirBrouillons("garants_signes", ligne, ["garant", "garant-papier", "garant-recto", "garant-verso"]);
+  } catch (erreur) {
+    messageEl.textContent = MESSAGE_PAS_ENREGISTRE;
+    return;
+  }
   fermerFormulaireGarant();
   messageEl.className = "succes";
   messageEl.textContent = `Photos du garant ${g.nom_garant} enregistrees dans le telephone. Elles partiront au bureau a la prochaine synchronisation. Rapporte la copie IMJ signee au bureau.`;
