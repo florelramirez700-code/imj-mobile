@@ -575,7 +575,7 @@
 </div>
 
 <script>
-const VERSION_APP = "2026.12.14-1";
+const VERSION_APP = "2026.12.14-2";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 
@@ -607,11 +607,26 @@ requeteDB.onsuccess = (e) => {
 };
 
 // Un reseau qui "accroche" sans couper ne doit pas bloquer l'ecran : au bout du delai, on passe a la copie gardee.
+// Pendant un envoi, apres PANNES_MAX demandes de suite sans reponse, les suivantes s'arretent tout de
+// suite : avant, chaque mise attendait son tour jusqu'a 30 secondes et l'appli semblait bloquee.
+const PANNES_MAX = 2;
+let pannesDeSuite = 0;
+
+function reseauTombePendantEnvoi() {
+  return actionsEnCours.has("synchro") && (!navigator.onLine || pannesDeSuite >= PANNES_MAX);
+}
+
 async function fetchAvecDelai(url, options = {}, delaiMs = 30000) {
+  if (reseauTombePendantEnvoi()) throw new Error("Internet ne passe pas");
   const controleur = new AbortController();
   const minuteur = setTimeout(() => controleur.abort(), delaiMs);
   try {
-    return await fetch(url, { ...options, signal: controleur.signal });
+    const reponse = await fetch(url, { ...options, signal: controleur.signal });
+    pannesDeSuite = 0;
+    return reponse;
+  } catch (erreur) {
+    pannesDeSuite++;
+    throw erreur;
   } finally {
     clearTimeout(minuteur);
   }
@@ -1106,6 +1121,11 @@ async function verifierSessionExistante() {
       delete session.empreinte_mot_de_passe;
       await stockerObjet("session", session);
     }
+    if (session.verrouillee) {     // « Sortir » sans Internet : le mot de passe suffit pour revenir
+      document.getElementById("login-code").value = session.code;
+      verifierTelephoneAnnule();
+      return;
+    }
     afficherApp(session);
   }
 }
@@ -1164,6 +1184,9 @@ function afficherMessageTelephoneAnnule() {
   }
 }
 
+let dernierEchecJeton = 0;
+window.addEventListener("online", () => { dernierEchecJeton = 0; pannesDeSuite = 0; });
+
 async function obtenirTokenValide() {
   const session = await lireObjet("session", "agent");
   if (!session || !session.access_token) return null;
@@ -1175,6 +1198,8 @@ async function obtenirTokenValide() {
 
   // Le jeton a expire (ou va bientot expirer) -- on le rafraichit via le
   // refresh_token, SANS redemander le mot de passe. Necessite internet.
+  // Ce renouvellement vient d'echouer faute de reseau : on ne refait pas attendre chaque ecran.
+  if (Date.now() - dernierEchecJeton < 30000) return session.access_token;
   try {
     const reponse = await fetchAvecDelai(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
       method: "POST",
@@ -1190,6 +1215,7 @@ async function obtenirTokenValide() {
     await stockerObjet("session", session);
     return session.access_token;
   } catch (e) {
+    dernierEchecJeton = Date.now();
     return session.access_token; // pas de reseau -- on retente avec l'ancien
   }
 }
@@ -1217,18 +1243,23 @@ async function seConnecter() {
   if (await motDePasseDeLaSession(sessionExistante, code, motDePasse)) {
     // Reconnexion hors-ligne : on ne revalide pas le mot de passe aupres du
     // serveur (impossible sans internet), on fait confiance a la session locale.
+    if (sessionExistante.verrouillee) {
+      delete sessionExistante.verrouillee;
+      await stockerObjet("session", sessionExistante);
+    }
     afficherApp(sessionExistante);
     return;
   }
 
   const emailSynthetique = `${code.toLowerCase()}@imj-mobile.local`;
+  messageEl.textContent = "Connexion en cours...";
 
   try {
-    const reponse = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    const reponse = await fetchAvecDelai(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
       method: "POST",
       headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
       body: JSON.stringify({ email: emailSynthetique, password: motDePasse }),
-    });
+    }, 20000);
 
     if (!reponse.ok) {
       messageEl.textContent = "Code agent ou mot de passe incorrect.";
@@ -1250,10 +1281,13 @@ async function seConnecter() {
     };
     mesurerHorloge(session);
     await stockerObjet("session", session);
+    messageEl.textContent = "";
     afficherApp(session);
 
   } catch (erreur) {
-    messageEl.textContent = "Pas de connexion internet. Necessaire pour la premiere connexion.";
+    messageEl.textContent = sessionExistante && sessionExistante.code === code
+      ? "Mot de passe incorrect. Retape-le : pas besoin d'Internet pour revenir."
+      : "Pas de connexion internet. Necessaire pour la premiere connexion.";
   }
 }
 
@@ -1262,16 +1296,42 @@ async function seDeconnecter() {
   const avertissement = Number(enAttente) > 0
     ? `${enAttente} element(s) ne sont pas encore synchronises : ils restent dans le telephone. Chacun part quand l'agent qui l'a saisi se reconnecte sur ce telephone et appuie sur « Synchroniser ».\n\n`
     : "";
-  if (!confirm(`${avertissement}Se deconnecter ? Il faudra une connexion internet pour se reconnecter.`)) return;
-  // Vraie deconnexion : la session (jetons + empreinte) est effacee du telephone.
-  await supprimerObjet("session", "agent");
+  if (!confirm(`${avertissement}Sortir de l'application ? Il faudra ton mot de passe pour revenir.`)) return;
+  // L'appli se ferme tout de suite, mais la session n'est effacee que si Internet passe : avant, un
+  // « Sortir » touche par erreur sans reseau bloquait l'agent jusqu'au retour d'Internet.
+  const sessionFermee = await lireObjet("session", "agent");
+  if (sessionFermee) {
+    sessionFermee.verrouillee = true;
+    await stockerObjet("session", sessionFermee);
+  }
   fermerMenu();
   document.getElementById("ecran-app").className = "cache";
   document.getElementById("ecran-connexion").className = "visible";
   document.getElementById("login-mdp").value = "";
+  document.getElementById("login-message").textContent = "";
   codeAgentConnecte = null;
   mettreAJourBandeauEnvoi(0);
+  // Vraie deconnexion (jetons + empreinte effaces), si l'agent n'est pas revenu entre-temps.
+  if (await internetPasse()) {
+    const session = await lireObjet("session", "agent");
+    if (session && session.verrouillee) await supprimerObjet("session", "agent");
+  }
 }
+
+// ---- Le bouton « retour » du telephone ----
+// Sans Internet, un « retour » touche par erreur quittait l'appli pour une page « hors ligne », et ce qui
+// etait tape etait perdu. Il ferme maintenant le menu, ou revient a l'ecran Mise ; il ne quitte plus l'appli.
+// La garde se pose au premier appui : le navigateur ignore celle qui est posee sans geste de l'agent.
+function poserGardeRetour() {
+  if (!(history.state && history.state.garde)) history.pushState({ garde: true }, "");
+}
+window.addEventListener("click", poserGardeRetour, true);
+window.addEventListener("popstate", () => {
+  poserGardeRetour();
+  if (!codeAgentConnecte) return;
+  if (document.getElementById("menu").className === "visible") fermerMenu();
+  else if (pageCourante !== "mise") allerA("mise");
+});
 
 function afficherApp(session) {
   document.getElementById("header-nom").textContent = `${session.nom} (${session.code})`;
@@ -3091,6 +3151,7 @@ async function actualiserBandeauEnvoi() {
 }
 
 async function synchroniserDepuisBandeau() {
+  allerA("attente");     // l'agent voit l'envoi avancer, au lieu d'un ecran qui ne dit rien
   await synchroniser();
   const messageEl = document.getElementById("sync-message");
   alert(messageEl.innerText.split("\n")[0] || "Envoi termine.");
@@ -3214,11 +3275,31 @@ async function synchroniser() {
   return unSeulALaFois("synchro", synchroniserInterne);
 }
 
+const MESSAGE_SANS_INTERNET = "Pas d'Internet pour le moment : rien n'est parti, mais rien n'est perdu. Tout reste dans le telephone. Continue a travailler, et appuie sur « Synchroniser » quand le reseau revient.";
+
+// Le telephone peut se croire connecte alors que rien ne passe : on demande une petite reponse au serveur.
+async function internetPasse() {
+  if (!navigator.onLine) return false;
+  try {
+    await fetchAvecDelai(`${SUPABASE_URL}/auth/v1/health`, { headers: { apikey: SUPABASE_ANON_KEY }, cache: "no-store" }, 10000);
+    return true;
+  } catch (erreur) {
+    return false;
+  }
+}
+
 async function synchroniserInterne() {
   mettreAJourBandeauEnvoi(0);
   const messageEl = document.getElementById("sync-message");
   messageEl.className = "";
-  messageEl.textContent = "Synchronisation en cours...";
+  messageEl.textContent = "Synchronisation en cours... Tu peux continuer a travailler pendant l'envoi.";
+  pannesDeSuite = 0;
+  dernierEchecJeton = 0;
+  if (!(await internetPasse())) {
+    messageEl.className = "erreur";
+    messageEl.textContent = MESSAGE_SANS_INTERNET;
+    return;
+  }
   if (await verifierTelephoneAnnule()) return;
   const sessionEnvoi = await lireObjet("session", "agent");
   codeEnvoi = sessionEnvoi ? sessionEnvoi.code : null;
@@ -3560,8 +3641,10 @@ async function synchroniserInterne() {
   }
 
   messageEl.className = echecs === 0 ? "succes" : "erreur";
+  const coupe = echecs > 0 && reseauTombePendantEnvoi();
   let texteResume = `${envoyes} element(s) synchronise(s), ${echecs} echec(s).`;
-  if (detailsErreurs.length > 0) {
+  if (coupe) texteResume = `Internet s'est coupe pendant l'envoi : ${envoyes} element(s) parti(s), les autres restent dans le telephone. Rien n'est perdu : appuie encore sur « Synchroniser » quand le reseau revient.`;
+  if (detailsErreurs.length > 0 && !coupe) {
     texteResume += "<br><br><b>Detail des erreurs :</b><br>" + detailsErreurs.map(d => d.replace(/</g, "&lt;")).join("<br>");
   }
   const autres = await enAttenteDesAutresAgents();
