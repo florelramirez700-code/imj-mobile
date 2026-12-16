@@ -624,7 +624,7 @@
 </div>
 
 <script>
-const VERSION_APP = "2026.12.14-4";
+const VERSION_APP = "2026.12.16-1";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 
@@ -3543,6 +3543,12 @@ async function supprimerMiseEnAttente(idLocal) {
   const montant = mise.montant_unitaire * mise.nombre_mise;
   const cible = mise.numero_carnet ? `carnet ${mise.numero_carnet}` : "nouveau client";
   if (!confirm(`Supprimer cette mise (${cible}, ${montant} F) ?\n\nElle ne sera pas envoyee au bureau, mais le bureau verra que tu l'as supprimee.\n\nPour la corriger : supprime-la, puis saisis la bonne mise.`)) return;
+  await tracerEtSupprimerMise(mise);
+  await rafraichirListeAttente();
+}
+
+// La mise ne part pas ; sa trace (« mise supprimee ») part a sa place.
+async function tracerEtSupprimerMise(mise) {
   await stockerObjet("mises_supprimees", {
     id_local: mise.id_local,
     agent_id: mise.agent_id,
@@ -3555,8 +3561,7 @@ async function supprimerMiseEnAttente(idLocal) {
     supprimee_le: maintenant().toISOString(),
     synchronise: false
   });
-  await supprimerObjet("mises", idLocal);
-  await rafraichirListeAttente();
+  await supprimerObjet("mises", mise.id_local);
 }
 
 // Signaler une erreur sur une mise deja envoyee : le bureau la corrige.
@@ -3652,53 +3657,110 @@ async function rafraichirListeAttente() {
     conteneur.innerHTML += `<div class="ligne-attente" style="background:#FEF3C7;"><span>Saisi sur ce telephone par un autre agent : ${autres.map(a => `${echapper(a.nombre)} element(s) de ${echapper(a.code)}`).join(", ")}. Ils partiront quand cet agent se connectera ici.</span></div>`;
   }
 
-  clients.forEach(c => {
-    conteneur.innerHTML += `<div class="ligne-attente"><span>Client : ${echapper(c.nom)}${photoEnAttente(c) ? " (avec sa photo)" : ""}</span><span class="badge">en attente</span></div>`;
-  });
-  photosEnRetard.forEach(c => {
-    conteneur.innerHTML += `<div class="ligne-attente"><span>Photo du client ${echapper(c.nom)}</span><span class="badge">en attente</span></div>`;
-  });
+  const ligne = (magasin, x) => {
+    conteneur.innerHTML += `<div class="ligne-attente" style="flex-wrap:wrap;"><span>${echapper(libelleAttente(magasin, x))}</span><span class="badge">en attente</span>${boutonSupprimerAttente(magasin, x.id_local)}</div>`;
+  };
+  clients.forEach(c => ligne("clients", c));
+  photosEnRetard.forEach(c => ligne("photo_client", c));
   mises.forEach(m => {
     const carnetConnu = m.numero_carnet ? decrireCarnet(m.numero_carnet).carnet : null;
     const cible = m.numero_carnet ? `carnet ${echapper(m.numero_carnet)}${carnetConnu ? ` (${echapper(carnetConnu.nom_client)})` : ""}` : "nouveau client (en attente de numero)";
     const parAutre = deCetAgent(m) ? "" : ` (saisie par ${echapper(m.agent_id)})`;
     conteneur.innerHTML += `<div class="ligne-attente" style="flex-wrap:wrap;"><span>Mise ${cible}${parAutre} : ${echapper(m.montant_unitaire * m.nombre_mise)} F</span><span class="badge">en attente</span><button style="margin-top:6px; width:auto; padding:6px 14px; background:#dc3545;" onclick="supprimerMiseEnAttente(${echapper(JSON.stringify(String(m.id_local)))})">Supprimer</button></div>`;
   });
+  // Les traces pour le bureau (mise supprimee, erreur signalee) ne se suppriment pas : le bureau doit les voir.
   misesSupprimees.forEach(x => {
     conteneur.innerHTML += `<div class="ligne-attente"><span>Mise supprimee ${x.numero_carnet ? `carnet ${echapper(x.numero_carnet)}` : "(nouveau client)"} : ${echapper(x.montant_unitaire * x.nombre_mise)} F</span><span class="badge">trace a envoyer</span></div>`;
   });
   signalements.forEach(x => {
     conteneur.innerHTML += `<div class="ligne-attente"><span>Erreur signalee ${x.numero_carnet ? `carnet ${echapper(x.numero_carnet)}` : ""} : ${echapper(x.description)}</span><span class="badge">a envoyer</span></div>`;
   });
-  papiersDuJour.forEach(x => {
-    conteneur.innerHTML += `<div class="ligne-attente"><span>Mises sur papier du ${echapper(jourCourt(x.date_papier))} : ${echapper(francsLisibles(x.total_papier))}</span><span class="badge">a envoyer</span></div>`;
+  papiersDuJour.forEach(x => ligne("papiers_du_jour", x));
+  demandesCredit.forEach(d => ligne("demandes_credit", d));
+  garantsSignes.forEach(g => ligne("garants_signes", g));
+  confirmationsRemise.forEach(c => ligne("confirmations_remise", c));
+  fermeturesVolontaires.forEach(f => ligne("fermetures_volontaires", f));
+  reprisesHistoriques.forEach(r => ligne("reprises_historiques", r));
+  rattrapages.forEach(r => ligne("rattrapages", r));
+  confirmationsPenalite.forEach(c => ligne("confirmations_penalite", c));
+  operationsCarnet.forEach(o => ligne("operations_carnet", o));
+}
+
+// Le texte d'une ligne de « Attente » (sans echappement : echapper() a l'affichage).
+function libelleAttente(magasin, x) {
+  switch (magasin) {
+    case "clients": return `Client : ${x.nom}${photoEnAttente(x) ? " (avec sa photo)" : ""}`;
+    case "photo_client": return `Photo du client ${x.nom}`;
+    case "papiers_du_jour": return `Mises sur papier du ${jourCourt(x.date_papier)} : ${francsLisibles(x.total_papier)}`;
+    case "demandes_credit": {
+      const detail = x.signature_base64 || x.signature_url ? ((x.piece_recto_base64 || x.piece_recto_url) ? " (signee, avec la piece)" : " (signee)") : "";
+      return `Demande credit carnet ${x.numero_carnet}${detail}`;
+    }
+    case "garants_signes": return `Photos du garant ${x.nom_garant} (carnet ${x.numeros_carnets})`;
+    case "confirmations_remise": return `Confirmation remise credit #${x.credit_id}`;
+    case "fermetures_volontaires": return `Fermeture volontaire carnet ${x.numero_carnet}`;
+    case "reprises_historiques": return `Reprise historique carnet ${x.numero_carnet}`;
+    case "rattrapages": return `Rattrapage carnet ${x.numero_carnet} (${x.nombre_mises} mises)`;
+    case "confirmations_penalite": return `Confirmation penalite #${x.penalite_id}`;
+    case "operations_carnet": {
+      const libelles = { nouveau_client: `Nouveau client -- ${x.nom_client}`, carnet_existant: `Carnet suppl. -- ${[x.nom_client, x.prenom_client].filter(Boolean).join(" ") || x.telephone_client}`, changement: `Changement carnet ${x.numero_carnet}${x.categorie ? ` (passe ${x.categorie})` : ""}` };
+      return libelles[x.type_operation] || "Operation carnet";
+    }
+    default: return "Element en attente";
+  }
+}
+
+function boutonSupprimerAttente(magasin, idLocal) {
+  return `<button style="margin-top:6px; width:auto; padding:6px 14px; background:#dc3545;" onclick="supprimerLigneEnAttente(${echapper(JSON.stringify(magasin))}, ${echapper(JSON.stringify(String(idLocal)))})">Supprimer</button>`;
+}
+
+// Supprimer n'importe quelle ligne encore en attente (16/12/2026 : avant, seules les mises avaient ce bouton ;
+// un client deja saisi au bureau ne pouvait plus etre retire du telephone). Rien n'est envoye pour cette
+// ligne, mais le bureau en garde la trace : une « erreur signalee » « Supprime avant l'envoi : ... ».
+// Pour un client pas encore envoye, ses mises en attente sont supprimees avec lui (chacune avec sa trace).
+// « photo_client » : la fiche du client est deja au bureau, seule sa photo attend ; on retire la photo.
+async function supprimerLigneEnAttente(magasin, idLocal) {
+  if (actionsEnCours.has("synchro")) {
+    alert("Un envoi est en cours. Attends qu'il se termine, puis regarde de nouveau « Attente ».");
+    return;
+  }
+  const photoSeule = magasin === "photo_client";
+  const x = await lireObjet(photoSeule ? "clients" : magasin, idLocal);
+  const dejaEnvoye = !x || (photoSeule ? !photoEnAttente(x) : x.synchronise);
+  if (dejaEnvoye) {
+    alert("Cet element est deja envoye au bureau. Pour le corriger, previens le bureau.");
+    await rafraichirListeAttente();
+    return;
+  }
+  const libelle = libelleAttente(magasin, x);
+  const misesDuClient = magasin === "clients"
+    ? (await listerObjets("mises")).filter(m => !m.synchronise && m.id_local_client === x.id_local)
+    : [];
+  const enPlus = misesDuClient.length ? `\n\nSes ${misesDuClient.length} mise(s) en attente seront aussi supprimees.` : "";
+  if (!confirm(`Supprimer : ${libelle} ?${enPlus}\n\nCe ne sera pas envoye au bureau, mais le bureau verra que tu l'as supprime.`)) return;
+
+  const session = await lireObjet("session", "agent");
+  const estPapier = magasin === "papiers_du_jour";
+  await stockerObjet("signalements", {
+    id_local: genererUUID(),
+    agent_id: session.code,
+    id_local_mise: null,
+    numero_carnet: Number(x.numero_carnet) || null,
+    montant_unitaire: estPapier ? Number(x.total_papier) || 0 : null,
+    nombre_mise: estPapier ? 1 : null,
+    date_saisie: estPapier ? x.date_papier : aujourdhuiIso(),
+    description: `Supprime avant l'envoi : ${libelle}`.slice(0, 300),
+    created_at: maintenant().toISOString(),
+    synchronise: false
   });
-  demandesCredit.forEach(d => {
-    const detail = d.signature_base64 || d.signature_url ? ((d.piece_recto_base64 || d.piece_recto_url) ? " (signee, avec la piece)" : " (signee)") : "";
-    conteneur.innerHTML += `<div class="ligne-attente"><span>Demande credit carnet ${echapper(d.numero_carnet)}${detail}</span><span class="badge">en attente</span></div>`;
-  });
-  garantsSignes.forEach(g => {
-    conteneur.innerHTML += `<div class="ligne-attente"><span>Photos du garant ${echapper(g.nom_garant)} (carnet ${echapper(g.numeros_carnets)})</span><span class="badge">en attente</span></div>`;
-  });
-  confirmationsRemise.forEach(c => {
-    conteneur.innerHTML += `<div class="ligne-attente"><span>Confirmation remise credit #${echapper(c.credit_id)}</span><span class="badge">en attente</span></div>`;
-  });
-  fermeturesVolontaires.forEach(f => {
-    conteneur.innerHTML += `<div class="ligne-attente"><span>Fermeture volontaire carnet ${echapper(f.numero_carnet)}</span><span class="badge">en attente</span></div>`;
-  });
-  reprisesHistoriques.forEach(r => {
-    conteneur.innerHTML += `<div class="ligne-attente"><span>Reprise historique carnet ${echapper(r.numero_carnet)}</span><span class="badge">en attente</span></div>`;
-  });
-  rattrapages.forEach(r => {
-    conteneur.innerHTML += `<div class="ligne-attente"><span>Rattrapage carnet ${echapper(r.numero_carnet)} (${echapper(r.nombre_mises)} mises)</span><span class="badge">en attente</span></div>`;
-  });
-  confirmationsPenalite.forEach(c => {
-    conteneur.innerHTML += `<div class="ligne-attente"><span>Confirmation penalite #${echapper(c.penalite_id)}</span><span class="badge">en attente</span></div>`;
-  });
-  operationsCarnet.forEach(o => {
-    const libelles = { nouveau_client: `Nouveau client -- ${echapper(o.nom_client)}`, carnet_existant: `Carnet suppl. -- ${echapper([o.nom_client, o.prenom_client].filter(Boolean).join(" ") || o.telephone_client)}`, changement: `Changement carnet ${echapper(o.numero_carnet)}${o.categorie ? ` (passe ${echapper(o.categorie)})` : ""}` };
-    conteneur.innerHTML += `<div class="ligne-attente"><span>${libelles[o.type_operation] || "Operation carnet"}</span><span class="badge">en attente</span></div>`;
-  });
+  for (const mise of misesDuClient) await tracerEtSupprimerMise(mise);
+  if (photoSeule) {
+    x.photo_base64 = null;
+    await stockerObjet("clients", x);
+  } else {
+    await supprimerObjet(magasin, idLocal);
+  }
+  await rafraichirListeAttente();
 }
 
 // ---- Telephone partage par deux agents ----
