@@ -624,7 +624,7 @@
 </div>
 
 <script>
-const VERSION_APP = "2026.12.16-1";
+const VERSION_APP = "2026.12.16-2";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 
@@ -1005,6 +1005,11 @@ function casesPasEncoreComptees(numero, momentBureau) {
   return cases;
 }
 
+// La position d'un carnet bloque, envoyee en un seul nombre : (page - 1) x 31 + case.
+function pageEtCase(position) {
+  return `page ${Math.floor((position - 1) / 31) + 1}, case ${((position - 1) % 31) + 1}`;
+}
+
 // Ou en est le carnet d'apres le bureau (liste envoyee a chaque passage du pont), plus ce que ce
 // telephone a saisi depuis. "" tant que le bureau n'envoie pas la position.
 function decrirePosition(carnet) {
@@ -1017,8 +1022,10 @@ function decrirePosition(carnet) {
   const derniere = carnet.derniere_mise ? `, derniere mise le ${jourCourt(carnet.derniere_mise)}` : "";
 
   if (carnet.type_carnet === "bloque") {
-    let texte = `Au bureau${quand} : ${Number(carnet.total_verse) || 0} F verses${derniere}.`;
-    if (enAttente) texte += ` + ${enAttente} mise(s) dans ce telephone, pas encore comptee(s) au bureau.`;
+    const position = Number(carnet.cases) || 0;
+    const verse = `${Number(carnet.total_verse) || 0} F verses`;
+    let texte = `Au bureau${quand} : ${position ? `${pageEtCase(position)} (${verse})` : verse}${derniere}.`;
+    if (enAttente) texte += ` + ${enAttente} mise(s) dans ce telephone, pas encore comptee(s) au bureau${position ? ` : ${pageEtCase(position + enAttente)}` : ""}.`;
     return texte;
   }
   if (!carnet.page_du) {
