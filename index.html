@@ -624,7 +624,7 @@
 </div>
 
 <script>
-const VERSION_APP = "2026.12.16-2";
+const VERSION_APP = "2026.12.23-1";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 
@@ -3632,7 +3632,12 @@ window.addEventListener("online", actualiserBandeauEnvoi);
 window.addEventListener("offline", actualiserBandeauEnvoi);
 setInterval(actualiserBandeauEnvoi, 60000);
 
+// 23/12/2026 : deux affichages en meme temps (ouverture de la page et envoi) ajoutaient chacun leurs lignes,
+// et la meme mise se voyait deux fois. La liste s'ecrit maintenant en une seule fois ; un affichage plus
+// ancien n'ecrase jamais un plus recent.
+let passagesAttente = 0, dernierPassageAffiche = 0;
 async function rafraichirListeAttente() {
+  const passage = ++passagesAttente;
   await rechargerMisesDuTelephone();
   const tousLesClients = await listerObjets("clients");
   const clients = tousLesClients.filter(c => !c.synchronise);
@@ -3649,23 +3654,27 @@ async function rafraichirListeAttente() {
   const signalements = (await listerObjets("signalements")).filter(x => !x.synchronise);
   const papiersDuJour = (await listerObjets("papiers_du_jour")).filter(x => !x.synchronise);
   const garantsSignes = (await listerObjets("garants_signes")).filter(x => !x.synchronise);
+  const aEnvoyer = await totalEnAttente();
+  const autres = await enAttenteDesAutresAgents();
+  // Plus aucune attente a partir d'ici : tout s'affiche d'un coup.
+  if (passage < dernierPassageAffiche) return;
+  dernierPassageAffiche = passage;
   const conteneur = document.getElementById("liste-attente");
   const rienEl = document.getElementById("rien-attente");
 
-  conteneur.innerHTML = "";
+  let html = "";
   const total = clients.length + photosEnRetard.length + mises.length + demandesCredit.length + confirmationsRemise.length + fermeturesVolontaires.length + reprisesHistoriques.length + rattrapages.length + operationsCarnet.length + confirmationsPenalite.length + misesSupprimees.length + signalements.length + papiersDuJour.length + garantsSignes.length;
   rienEl.style.display = total === 0 ? "block" : "none";
   const compteurEl = document.getElementById("nav-compteur-attente");
   compteurEl.textContent = total;
   compteurEl.className = total > 0 ? "compteur" : "compteur cache";
-  mettreAJourBandeauEnvoi(await totalEnAttente());
-  const autres = await enAttenteDesAutresAgents();
+  mettreAJourBandeauEnvoi(aEnvoyer);
   if (autres.length) {
-    conteneur.innerHTML += `<div class="ligne-attente" style="background:#FEF3C7;"><span>Saisi sur ce telephone par un autre agent : ${autres.map(a => `${echapper(a.nombre)} element(s) de ${echapper(a.code)}`).join(", ")}. Ils partiront quand cet agent se connectera ici.</span></div>`;
+    html += `<div class="ligne-attente" style="background:#FEF3C7;"><span>Saisi sur ce telephone par un autre agent : ${autres.map(a => `${echapper(a.nombre)} element(s) de ${echapper(a.code)}`).join(", ")}. Ils partiront quand cet agent se connectera ici.</span></div>`;
   }
 
   const ligne = (magasin, x) => {
-    conteneur.innerHTML += `<div class="ligne-attente" style="flex-wrap:wrap;"><span>${echapper(libelleAttente(magasin, x))}</span><span class="badge">en attente</span>${boutonSupprimerAttente(magasin, x.id_local)}</div>`;
+    html += `<div class="ligne-attente" style="flex-wrap:wrap;"><span>${echapper(libelleAttente(magasin, x))}</span><span class="badge">en attente</span>${boutonSupprimerAttente(magasin, x.id_local)}</div>`;
   };
   clients.forEach(c => ligne("clients", c));
   photosEnRetard.forEach(c => ligne("photo_client", c));
@@ -3673,14 +3682,14 @@ async function rafraichirListeAttente() {
     const carnetConnu = m.numero_carnet ? decrireCarnet(m.numero_carnet).carnet : null;
     const cible = m.numero_carnet ? `carnet ${echapper(m.numero_carnet)}${carnetConnu ? ` (${echapper(carnetConnu.nom_client)})` : ""}` : "nouveau client (en attente de numero)";
     const parAutre = deCetAgent(m) ? "" : ` (saisie par ${echapper(m.agent_id)})`;
-    conteneur.innerHTML += `<div class="ligne-attente" style="flex-wrap:wrap;"><span>Mise ${cible}${parAutre} : ${echapper(m.montant_unitaire * m.nombre_mise)} F</span><span class="badge">en attente</span><button style="margin-top:6px; width:auto; padding:6px 14px; background:#dc3545;" onclick="supprimerMiseEnAttente(${echapper(JSON.stringify(String(m.id_local)))})">Supprimer</button></div>`;
+    html += `<div class="ligne-attente" style="flex-wrap:wrap;"><span>Mise ${cible}${parAutre} : ${echapper(m.montant_unitaire * m.nombre_mise)} F</span><span class="badge">en attente</span><button style="margin-top:6px; width:auto; padding:6px 14px; background:#dc3545;" onclick="supprimerMiseEnAttente(${echapper(JSON.stringify(String(m.id_local)))})">Supprimer</button></div>`;
   });
   // Les traces pour le bureau (mise supprimee, erreur signalee) ne se suppriment pas : le bureau doit les voir.
   misesSupprimees.forEach(x => {
-    conteneur.innerHTML += `<div class="ligne-attente"><span>Mise supprimee ${x.numero_carnet ? `carnet ${echapper(x.numero_carnet)}` : "(nouveau client)"} : ${echapper(x.montant_unitaire * x.nombre_mise)} F</span><span class="badge">trace a envoyer</span></div>`;
+    html += `<div class="ligne-attente"><span>Mise supprimee ${x.numero_carnet ? `carnet ${echapper(x.numero_carnet)}` : "(nouveau client)"} : ${echapper(x.montant_unitaire * x.nombre_mise)} F</span><span class="badge">trace a envoyer</span></div>`;
   });
   signalements.forEach(x => {
-    conteneur.innerHTML += `<div class="ligne-attente"><span>Erreur signalee ${x.numero_carnet ? `carnet ${echapper(x.numero_carnet)}` : ""} : ${echapper(x.description)}</span><span class="badge">a envoyer</span></div>`;
+    html += `<div class="ligne-attente"><span>Erreur signalee ${x.numero_carnet ? `carnet ${echapper(x.numero_carnet)}` : ""} : ${echapper(x.description)}</span><span class="badge">a envoyer</span></div>`;
   });
   papiersDuJour.forEach(x => ligne("papiers_du_jour", x));
   demandesCredit.forEach(d => ligne("demandes_credit", d));
@@ -3691,6 +3700,7 @@ async function rafraichirListeAttente() {
   rattrapages.forEach(r => ligne("rattrapages", r));
   confirmationsPenalite.forEach(c => ligne("confirmations_penalite", c));
   operationsCarnet.forEach(o => ligne("operations_carnet", o));
+  conteneur.innerHTML = html;
 }
 
 // Le texte d'une ligne de « Attente » (sans echappement : echapper() a l'affichage).
