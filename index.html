@@ -132,6 +132,12 @@
   #appareil .vue { flex: 1; min-height: 0; position: relative; }
   #appareil video, #appareil .vue img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   #appareil p { padding: 10px 14px; font-size: 14px; text-align: center; }
+  #appareil p.net, #appareil p.pas-net { font-size: 17px; font-weight: 700; }
+  #appareil p.net { background: #1B7F3B; }
+  #appareil p.pas-net { background: #B3261E; }
+  /* Le cadre ou poser la carte d'identite : vert quand l'image est nette. */
+  #appareil-cadre { position: absolute; border: 4px solid #FFC107; border-radius: 14px; box-sizing: border-box; pointer-events: none; }
+  #appareil-cadre.net { border-color: #2ECC5E; }
   #appareil .actions { display: flex; gap: 10px; padding: 0 14px; }
   #appareil .actions.cache { display: none; }
   #appareil button:disabled { opacity: 0.4; }
@@ -610,6 +616,7 @@
     <div class="vue">
       <video id="appareil-video" autoplay playsinline muted></video>
       <img id="appareil-apercu" alt="Photo prise" class="cache">
+      <div id="appareil-cadre" class="cache"></div>
     </div>
     <div id="appareil-prise" class="actions">
       <button type="button" class="secondaire" onclick="fermerAppareil(null)">Annuler</button>
@@ -624,7 +631,7 @@
 </div>
 
 <script>
-const VERSION_APP = "2026.12.23-1";
+const VERSION_APP = "2026.12.24-1";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
 
@@ -1538,14 +1545,120 @@ async function rafraichirListeClientsLocaux() {
 // L'appareil du telephone reste possible (camera refusee, ou photo pas assez nette).
 let fluxCamera = null;
 let photoPrise = null;
-let demandePhoto = null;      // { coteMax, qualite, champ, recevoir }
+let demandePhoto = null;      // { coteMax, qualite, champ, recevoir, carte } ; carte : une carte d'identite, a poser dans le cadre
 let numeroOuverture = 0;      // une camera qui s'ouvre apres « Annuler » est refermee tout de suite
 
 function arreterCamera() {
   numeroOuverture++;
+  arreterJugement();
   if (fluxCamera) fluxCamera.getTracks().forEach(piste => piste.stop());
   fluxCamera = null;
   document.getElementById("appareil-video").srcObject = null;
+}
+
+// ---- Carte d'identite : le cadre, et « c'est net » AVANT de prendre (24/12/2026) ----------------
+// Trois fois par seconde, l'appli regarde ce qu'il y a dans le cadre. Une image nette a beaucoup de petits
+// details ; une image floue n'en a presque plus. C'est un conseil : « Prendre » marche toujours.
+// Meme calcul dans IMJ Core (photo_carte.py), sur la photo choisie au bureau.
+const FORME_CARTE = 1.586;          // largeur / hauteur d'une carte
+const LARGEUR_JUGEMENT = 640;
+const SEUIL_NETTETE = 0.10;
+const SEUIL_SOMBRE = 55;
+const CONTRASTE_VIDE = 120;         // une table sans rien dessus
+const MESSAGES_JUGEMENT = {
+  nette: "C'est net. Appuie sur « Prendre ».",
+  floue: "Flou. Ne bouge plus, ou eloigne un peu le telephone.",
+  sombre: "Trop sombre. Mets-toi a la lumiere.",
+  vide: "Pose la carte dans le cadre.",
+};
+let minuterieJugement = null;
+let toileJugement = null;
+
+function zoneCarte(largeur, hauteur) {
+  const l = Math.min(largeur * 0.92, hauteur * 0.92 * FORME_CARTE);
+  const h = l / FORME_CARTE;
+  return { x: (largeur - l) / 2, y: (hauteur - h) / 2, l, h };
+}
+
+function jugerImage(source, x, y, l, h) {
+  toileJugement = toileJugement || document.createElement("canvas");
+  const largeur = LARGEUR_JUGEMENT, hauteur = Math.max(3, Math.round(h * LARGEUR_JUGEMENT / l));
+  if (toileJugement.width !== largeur || toileJugement.height !== hauteur) { toileJugement.width = largeur; toileJugement.height = hauteur; }
+  const dessin = toileJugement.getContext("2d", { willReadFrequently: true });
+  dessin.imageSmoothingQuality = "high";
+  dessin.drawImage(source, x, y, l, h, 0, 0, largeur, hauteur);
+  const pixels = dessin.getImageData(0, 0, largeur, hauteur).data;
+  const gris = new Float32Array(largeur * hauteur);
+  let somme = 0, carres = 0;
+  for (let i = 0; i < gris.length; i++) {
+    const g = 0.299 * pixels[4 * i] + 0.587 * pixels[4 * i + 1] + 0.114 * pixels[4 * i + 2];
+    gris[i] = g; somme += g; carres += g * g;
+  }
+  const lumiere = somme / gris.length;
+  const contraste = carres / gris.length - lumiere * lumiere;
+  let sommeD = 0, carresD = 0, nombre = 0;
+  for (let ligne = 1; ligne < hauteur - 1; ligne++) {
+    for (let i = ligne * largeur + 1; i < (ligne + 1) * largeur - 1; i++) {
+      const d = 4 * gris[i] - gris[i - 1] - gris[i + 1] - gris[i - largeur] - gris[i + largeur];
+      sommeD += d; carresD += d * d; nombre++;
+    }
+  }
+  const details = carresD / nombre - (sommeD / nombre) ** 2;
+  if (lumiere < SEUIL_SOMBRE) return "sombre";
+  if (contraste < CONTRASTE_VIDE) return "vide";
+  return details / contraste >= SEUIL_NETTETE ? "nette" : "floue";
+}
+
+function afficherJugement(avis, texte) {
+  const messageEl = document.getElementById("appareil-message");
+  messageEl.textContent = texte || MESSAGES_JUGEMENT[avis];
+  messageEl.className = avis === "nette" ? "net" : "pas-net";
+}
+
+function jugerVue() {
+  const video = document.getElementById("appareil-video");
+  if (!fluxCamera || !video.videoWidth) return;
+  const zone = zoneCarte(video.videoWidth, video.videoHeight);
+  // la video est affichee entiere, centree : le cadre suit sa vraie place a l'ecran (telephone tourne compris)
+  const echelle = Math.min(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
+  const cadre = document.getElementById("appareil-cadre");
+  cadre.style.left = `${(video.clientWidth - video.videoWidth * echelle) / 2 + zone.x * echelle}px`;
+  cadre.style.top = `${(video.clientHeight - video.videoHeight * echelle) / 2 + zone.y * echelle}px`;
+  cadre.style.width = `${zone.l * echelle}px`;
+  cadre.style.height = `${zone.h * echelle}px`;
+  const avis = jugerImage(video, zone.x, zone.y, zone.l, zone.h);
+  cadre.className = avis === "nette" ? "net" : "";
+  afficherJugement(avis);
+}
+
+function arreterJugement() {
+  clearInterval(minuterieJugement);
+  minuterieJugement = null;
+  document.getElementById("appareil-cadre").className = "cache";
+  document.getElementById("appareil-message").className = "";
+}
+
+function commencerJugement() {
+  jugerVue();
+  minuterieJugement = setInterval(jugerVue, 350);
+}
+
+// La photo de la carte : ce qui est dans le cadre, avec un peu de bord (IMJ Core coupe ensuite au plus pres).
+function prendreCarte(video) {
+  const zone = zoneCarte(video.videoWidth, video.videoHeight);
+  const bord = zone.l * 0.04;
+  const x = Math.max(0, zone.x - bord), y = Math.max(0, zone.y - bord);
+  const l = Math.min(video.videoWidth - x, zone.l + 2 * bord), h = Math.min(video.videoHeight - y, zone.h + 2 * bord);
+  const echelle = Math.min(1, demandePhoto.coteMax / l);
+  const toile = document.createElement("canvas");
+  toile.width = Math.round(l * echelle);
+  toile.height = Math.round(h * echelle);
+  toile.getContext("2d").drawImage(video, x, y, l, h, 0, 0, toile.width, toile.height);
+  const photo = toile.toDataURL("image/jpeg", demandePhoto.qualite);
+  const avis = jugerImage(toile, bord * echelle, bord * echelle, toile.width - 2 * bord * echelle, toile.height - 2 * bord * echelle);
+  toile.width = 0;
+  if (!photo.startsWith("data:image/jpeg")) throw new Error("photo illisible");
+  return { photo, avis };
 }
 
 function ouvrirAppareil(demande) {
@@ -1576,11 +1689,16 @@ async function reprendrePhoto() {
     });
     if (ouverture !== numeroOuverture) { flux.getTracks().forEach(piste => piste.stop()); return; }
     fluxCamera = flux;
+    // mise au point continue, quand le telephone la propose
+    const piste = flux.getVideoTracks()[0];
+    const possible = piste && piste.getCapabilities ? piste.getCapabilities() : {};
+    if ((possible.focusMode || []).includes("continuous")) piste.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
     video.srcObject = flux;
     await video.play();
     if (ouverture !== numeroOuverture) return;
     declencheur.disabled = false;
     messageEl.textContent = "Cadre bien, puis appuie sur « Prendre ».";
+    if (demandePhoto.carte) commencerJugement();
   } catch (erreur) {
     if (ouverture !== numeroOuverture) return;
     arreterCamera();
@@ -1604,8 +1722,10 @@ function declencherPhoto() {
   const video = document.getElementById("appareil-video");
   const messageEl = document.getElementById("appareil-message");
   if (!fluxCamera || !video.videoWidth) return;
+  let avis = null;
   try {
-    photoPrise = dessinerReduite(video, video.videoWidth, video.videoHeight, demandePhoto.coteMax, demandePhoto.qualite);
+    if (demandePhoto.carte) ({ photo: photoPrise, avis } = prendreCarte(video));
+    else photoPrise = dessinerReduite(video, video.videoWidth, video.videoHeight, demandePhoto.coteMax, demandePhoto.qualite);
   } catch (erreur) {
     messageEl.textContent = "La photo n'a pas pu etre prise. Essaie encore.";
     return;
@@ -1616,7 +1736,9 @@ function declencherPhoto() {
   apercu.className = "visible";
   document.getElementById("appareil-prise").className = "actions cache";
   document.getElementById("appareil-choix").className = "actions";
-  messageEl.textContent = "La photo est bien nette ?";
+  if (!avis) messageEl.textContent = "La photo est bien nette ?";
+  else if (avis === "nette") afficherJugement(avis, "La photo est nette. Appuie sur « Garder ».");
+  else afficherJugement(avis, avis === "sombre" ? "La photo est trop sombre. Appuie sur « Reprendre »." : "La photo est floue. Appuie sur « Reprendre ».");
 }
 
 function fermerAppareil(photo) {
@@ -2125,7 +2247,7 @@ function recevoirPhotoPiece(cote, photo) {
 }
 
 function photographierPiece(cote) {
-  ouvrirAppareil({ coteMax: PIECE_COTE_MAX, qualite: PIECE_QUALITE, champ: `cr-${cote}`, recevoir: photo => recevoirPhotoPiece(cote, photo) });
+  ouvrirAppareil({ carte: true, coteMax: PIECE_COTE_MAX, qualite: PIECE_QUALITE, champ: `cr-${cote}`, recevoir: photo => recevoirPhotoPiece(cote, photo) });
 }
 
 ["recto", "verso"].forEach(cote => document.getElementById(`cr-${cote}`).addEventListener("change",
@@ -2534,7 +2656,7 @@ function coteMaxGarant(quoi) {
 }
 
 function photographierGarant(quoi) {
-  ouvrirAppareil({ coteMax: coteMaxGarant(quoi), qualite: PIECE_QUALITE, champ: `ga-${quoi}`, recevoir: photo => recevoirPhotoGarant(quoi, photo) });
+  ouvrirAppareil({ carte: quoi !== "papier", coteMax: coteMaxGarant(quoi), qualite: PIECE_QUALITE, champ: `ga-${quoi}`, recevoir: photo => recevoirPhotoGarant(quoi, photo) });
 }
 
 ["papier", "recto", "verso"].forEach(quoi => document.getElementById(`ga-${quoi}`).addEventListener("change",
