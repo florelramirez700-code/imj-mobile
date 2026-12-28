@@ -121,9 +121,9 @@
 // Sans Internet : le pointage attend ici et part tout seul au retour de la connexion. L'heure reste
 // sure tant que le telephone est reste allume sur cette page ; s'il a ete rallume, ou si son horloge
 // a bouge, le pointage part marque "heure a verifier".
-const VERSION_POINTAGE = "2026.10.10-1";
+const VERSION_POINTAGE = "2026.12.28-1";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
+const SUPABASE_ANON_KEY = "sb_publishable_g0OMe6b3TDx0GrNT8PvHgg_VueCceG_";
 const EMAIL_TELEPHONE = "pointage@imj-mobile.local";
 const FUSEAU_DU_BUREAU = "Africa/Lome";
 
@@ -346,7 +346,7 @@ async function renouvelerSession() {
 
 function enTetes() {
   const session = lire("session", null);
-  return { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${session ? session.access_token : SUPABASE_ANON_KEY}`, "Content-Type": "application/json" };
+  return { apikey: SUPABASE_ANON_KEY, ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}), "Content-Type": "application/json" };
 }
 
 // ---- La liste des agents -------------------------------------------------------

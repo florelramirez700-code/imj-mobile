@@ -188,9 +188,9 @@
 //
 // Sans Internet : la liste des agents est celle de la derniere fois, et la remise attend ici et
 // part toute seule au retour de la connexion.
-const VERSION_CAISSE = "2026.12.11-2";
+const VERSION_CAISSE = "2026.12.28-1";
 const SUPABASE_URL = "https://kguscrexaptukrrgyymt.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtndXNjcmV4YXB0dWtycmd5eW10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNzc5MzksImV4cCI6MjEwMjc1MzkzOX0.lT0P_-yZUXpXqdrSYckAsRh9SWtbN3tUiuzl1Y_nvU4";
+const SUPABASE_ANON_KEY = "sb_publishable_g0OMe6b3TDx0GrNT8PvHgg_VueCceG_";
 const EMAIL_TABLETTE = "caisse@imj-mobile.local";
 const FUSEAU_DU_BUREAU = "Africa/Lome";
 const MONTANT_MAXIMUM = 20000000;
@@ -361,7 +361,7 @@ async function renouvelerSession() {
 
 function enTetes() {
   const session = lire("session", null);
-  return { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${session ? session.access_token : SUPABASE_ANON_KEY}`, "Content-Type": "application/json" };
+  return { apikey: SUPABASE_ANON_KEY, ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}), "Content-Type": "application/json" };
 }
 
 async function sessionValide() {
